@@ -17,6 +17,8 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .shopify_product import fetch_shopify_product_images
+
 FIRECRAWL_ENDPOINT = "/v2/scrape"
 FIRECRAWL_API = "https://api.firecrawl.dev"
 
@@ -164,8 +166,19 @@ def _load_fixture(fixture_dir: Path, url: str) -> tuple[dict, Path]:
     return data, path
 
 
+def _og_image(metadata: dict) -> str | None:
+    raw = metadata.get("ogImage") or metadata.get("og:image")
+    if isinstance(raw, list):
+        raw = next((x for x in raw if isinstance(x, str) and x.strip()), "")
+    value = str(raw or "").strip()
+    if value.startswith("//"):
+        value = "https:" + value
+    return value or None
+
+
 def _normalize(url: str, data: dict, *, fixture_path: Path | None = None,
-               firecrawl_meta: dict | None = None, forced_by: str | None = None) -> dict:
+               firecrawl_meta: dict | None = None, forced_by: str | None = None,
+               shopify_product_images: list[str] | None = None) -> dict:
     """Convert a Firecrawl /v2/scrape response into the adapter's canonical payload."""
     metadata = data.get("metadata") or {}
     json_extract = data.get("json") or {}
@@ -182,10 +195,14 @@ def _normalize(url: str, data: dict, *, fixture_path: Path | None = None,
         "meta_description": metadata.get("description", "") or "",
         "og_title": metadata.get("ogTitle", "") or metadata.get("title", ""),
         "og_description": metadata.get("ogDescription", "") or metadata.get("description", ""),
+        "og_image": _og_image(metadata),
         "h1": [],  # Firecrawl doesn't separately surface h1s; leave to enrich_scout fallback if needed.
         "image_urls": product_imgs[:40],
         "json_ld": [],  # Firecrawl already extracted structured data via schema; json_ld stays empty.
         "shopify_product_json": None,
+        # Shopify /products/<handle>.json gallery (live scrapes only; fixture
+        # replay stays offline). The reference selector trusts its first image.
+        "shopify_product_images": list(shopify_product_images or []),
         "metafields": None,
         "degraded_mode": False,
         "scraper": "firecrawl",
@@ -248,4 +265,5 @@ def scrape(url: str, *, fixture_dir: Path | None = None) -> dict:
         "credits_used": payload.get("creditsUsed", 0),
         "response_ms": elapsed_ms,
     }
-    return _normalize(url, data, fixture_path=None, firecrawl_meta=firecrawl_meta)
+    return _normalize(url, data, fixture_path=None, firecrawl_meta=firecrawl_meta,
+                      shopify_product_images=fetch_shopify_product_images(url))

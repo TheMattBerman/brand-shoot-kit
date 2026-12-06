@@ -98,6 +98,22 @@ MILD_NEGATIVE_TOKENS = {
 }
 
 
+# Filename tokens that mark an image as brand furniture rather than the product.
+# Used to skip the merchant-declared picks (product JSON, og:image), which are
+# otherwise trusted outright.
+NON_PRODUCT_TOKENS = {
+    "logo",
+    "logos",
+    "icon",
+    "icons",
+    "favicon",
+    "sprite",
+    "badge",
+    "seal",
+    "placeholder",
+}
+
+
 def _url_no_query(url: str) -> str:
     parsed = urlparse(url)
     # Ignore scheme so Shopify JSON-LD http URLs can match https image candidates.
@@ -116,6 +132,8 @@ def _structured_product_image_urls(scout: Dict[str, Any]) -> set[str]:
             for raw in values:
                 if isinstance(raw, str) and raw.strip():
                     urls.add(_url_no_query(html.unescape(raw.strip())))
+    for raw in _shopify_product_images(scout):
+        urls.add(_url_no_query(raw))
     product = scout.get("shopify_product_json")
     if isinstance(product, dict):
         for key in ["image", "featured_image"]:
@@ -128,6 +146,33 @@ def _structured_product_image_urls(scout: Dict[str, Any]) -> set[str]:
                 if isinstance(raw, str) and raw.strip():
                     urls.add(_url_no_query(html.unescape(raw.strip())))
     return urls
+
+
+def _shopify_product_images(scout: Dict[str, Any]) -> List[str]:
+    """Ordered images from Shopify's /products/<handle>.json (see adapters/shopify_product.py)."""
+    raw = scout.get("shopify_product_images")
+    if not isinstance(raw, list):
+        return []
+    return [html.unescape(u.strip()) for u in raw if isinstance(u, str) and u.strip()]
+
+
+def _og_image(scout: Dict[str, Any]) -> Optional[str]:
+    raw = scout.get("og_image")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    url = html.unescape(raw.strip())
+    return "https:" + url if url.startswith("//") else url
+
+
+def _is_usable_image(url: str) -> bool:
+    """Unsafe URLs, SVGs and files named as logos/icons/badges are never a
+    product reference, whichever step proposed them."""
+    path = urlparse(url.lower()).path
+    if path.endswith(".svg"):
+        return False
+    if _tokenize(path.rsplit("/", 1)[-1]) & NON_PRODUCT_TOKENS:
+        return False
+    return is_safe_reference_url(url)
 
 
 def is_safe_reference_url(url: str) -> bool:
@@ -236,6 +281,26 @@ def reference_url_score(url: str, confidence: float, rank: int, scout: Dict[str,
 
 
 def pick_auto_reference_url_from_scout(scout: Dict[str, Any]) -> Optional[str]:
+    """Pick the reference image, in order:
+
+    1. the first usable image of Shopify's /products/<handle>.json (merchant
+       gallery order; the first is the product hero),
+    2. the page's og:image,
+    3. token scoring over the scraped page images.
+
+    Logos, icons, badges and SVGs are skipped at every step. Filename scoring
+    alone can favour ingredient art named after the product (resilia.shop:
+    "Oregano_Oil.png" over "Product_Front_without_BG_1.png"), so the merchant's
+    own declarations win when they exist.
+    """
+    for url in _shopify_product_images(scout):
+        if _is_usable_image(url):
+            return url
+
+    og_image = _og_image(scout)
+    if og_image and _is_usable_image(og_image):
+        return og_image
+
     candidates: List[Tuple[float, int, str]] = []
 
     evidence = scout.get("image_evidence")
@@ -272,7 +337,7 @@ def pick_auto_reference_url_from_scout(scout: Dict[str, Any]) -> Optional[str]:
 
     candidates.sort(key=lambda item: (-item[0], item[1], item[2]))
     for _score, _rank, url in candidates:
-        if is_safe_reference_url(url):
+        if _is_usable_image(url):
             return url
     return None
 

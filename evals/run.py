@@ -519,6 +519,122 @@ def eval_reference_selection_ranking(errors: List[str]) -> None:
         errors,
     )
 
+    # Selector order: Shopify product JSON first usable image -> og:image -> token
+    # scoring. Logos, icons and SVGs are skipped at every step.
+    #
+    # Shape of the real resilia.shop/products/oregano-otp scout (2026-12-06):
+    # page-scraped ingredient tiles named after the product used to beat the pouch.
+    pouch = "https://cdn.shopify.com/s/files/1/0779/0673/9384/files/Product_Front_without_BG_1.png?v=1787077657"
+    ingredient_scout = {
+        "product_name": "Resilia® Oil Of Oregano Softgels",
+        "brand_name": "Resilia",
+        "title": "Resilia® Oil Of Oregano Softgels",
+        "image_evidence": [
+            {"url": "https://resilia.shop/cdn/shop/files/logo_1.png?v=1&width=280", "confidence": 0.55, "rank": 1},
+            {"url": "https://resilia.shop/cdn/shop/files/Oregano_Oil.png?v=1&width=400", "confidence": 0.55, "rank": 12},
+            {"url": "https://resilia.shop/cdn/shop/files/Black_Seed_Oil_b98.png?v=1&width=400", "confidence": 0.55, "rank": 13},
+        ],
+        "image_urls": [
+            "https://resilia.shop/cdn/shop/files/Oregano_Oil.png?v=1&width=400",
+            "https://resilia.shop/cdn/shop/files/Thymoquinone.png?v=1&width=400",
+        ],
+    }
+    picked = pick_auto_reference_url_from_scout(ingredient_scout)
+    assert_true(
+        picked is not None and "Oregano_Oil" in picked,
+        "reference selection baseline: scoring alone picks the product-named ingredient tile (documents the failure mode)",
+        errors,
+    )
+    picked = pick_auto_reference_url_from_scout(
+        {**ingredient_scout, "shopify_product_images": [
+            pouch,
+            "https://cdn.shopify.com/s/files/1/0779/0673/9384/files/oregano-supplement-facts-otp-nov12.webp?v=1794461007",
+        ]}
+    )
+    assert_true(
+        picked == pouch,
+        "reference selection prefers first Shopify product-JSON image over product-named ingredient tiles",
+        errors,
+    )
+    picked = pick_auto_reference_url_from_scout(
+        {**ingredient_scout, "shopify_product_images": [
+            "https://cdn.shopify.com/files/brand-logo.png",
+            "https://cdn.shopify.com/files/mark.svg",
+            pouch,
+        ]}
+    )
+    assert_true(
+        picked == pouch,
+        "reference selection skips logo/SVG product-JSON images and takes the next one",
+        errors,
+    )
+
+    # Product JSON beats og:image; og:image beats scoring when there is no product JSON.
+    og_pouch = "https://resilia.shop/cdn/shop/files/Product_Front_without_BG_1.png?v=1"
+    picked = pick_auto_reference_url_from_scout(
+        {**ingredient_scout, "og_image": "https://resilia.shop/cdn/shop/files/Oregano_Banner.jpg",
+         "shopify_product_images": [pouch]}
+    )
+    assert_true(picked == pouch, "reference selection prefers product JSON over og:image", errors)
+    picked = pick_auto_reference_url_from_scout({**ingredient_scout, "og_image": og_pouch})
+    assert_true(
+        picked == og_pouch,
+        "reference selection uses og:image over scraped tiles when there is no product JSON",
+        errors,
+    )
+    picked = pick_auto_reference_url_from_scout({**ingredient_scout, "og_image": "//resilia.shop/cdn/shop/files/x.png"})
+    assert_true(
+        picked == "https://resilia.shop/cdn/shop/files/x.png",
+        "reference selection normalizes protocol-relative og:image",
+        errors,
+    )
+
+    # Logo/SVG og:image falls through to scoring (stores often set og:image to brand art).
+    banner_scout = {
+        "product_name": "Run Wild IPA",
+        "brand_name": "Athletic Brewing",
+        "image_urls": [
+            "https://shop.example.com/cdn/shop/files/main-pdp-image.png?v=1",
+            "https://shop.example.com/cdn/shop/files/athletic-logo.png",
+        ],
+    }
+    for og in ["https://shop.example.com/cdn/shop/files/athletic-logo.png", "https://shop.example.com/brand.svg"]:
+        picked = pick_auto_reference_url_from_scout({**banner_scout, "og_image": og})
+        assert_true(
+            picked is not None and "main-pdp-image" in picked,
+            f"reference selection skips logo/SVG og:image and falls back to scoring ({og.rsplit('/', 1)[-1]})",
+            errors,
+        )
+
+    # Scoring never returns a logo/SVG, even when nothing else is available.
+    picked = pick_auto_reference_url_from_scout(
+        {"product_name": "Thing", "image_urls": ["https://shop.example.com/logo.png", "https://shop.example.com/a.svg"]}
+    )
+    assert_true(picked is None, "reference selection returns no reference rather than a logo/SVG", errors)
+
+    from adapters.shopify_product import parse_product_images, shopify_product_json_url  # type: ignore
+
+    assert_true(
+        shopify_product_json_url("https://resilia.shop/products/oregano-otp?variant=1#x")
+        == "https://resilia.shop/products/oregano-otp.json"
+        and shopify_product_json_url("https://shop.example.com/collections/all/products/foo/")
+        == "https://shop.example.com/products/foo.json"
+        and shopify_product_json_url("file:///tmp/products/foo.html") is None
+        and shopify_product_json_url("https://example.com/about") is None,
+        "scouts derive Shopify /products/<handle>.json URL only for http(s) product pages",
+        errors,
+    )
+    assert_true(
+        parse_product_images({"product": {"images": [
+            {"src": "//cdn.shopify.com/a.png"}, {"src": "https://cdn.shopify.com/b.png"}, {"src": "//cdn.shopify.com/a.png"},
+        ]}}) == ["https://cdn.shopify.com/a.png", "https://cdn.shopify.com/b.png"]
+        and parse_product_images({"product": {"images": [], "image": {"src": "https://x/hero.png"}}}) == ["https://x/hero.png"]
+        and parse_product_images({"errors": "Not Found"}) == []
+        and parse_product_images(None) == [],
+        "Shopify product JSON parser keeps merchant order, de-dupes, and tolerates missing data",
+        errors,
+    )
+
 
 def eval_review_artifact_packager(errors: List[str]) -> None:
     packet = run_packet_from_fixture("review-pack", FIXTURES / "scout-coffee.json")
@@ -784,6 +900,30 @@ def eval_scraper_adapters(errors: List[str]) -> None:
     prov = payload.get("scrape_provenance") or {}
     assert_true(prov.get("scraper") == "firecrawl", "firecrawl scrape_provenance.scraper", errors)
     assert_true(prov.get("fixture_used") is not None, "firecrawl scrape_provenance.fixture_used set in fixture mode", errors)
+    assert_true(payload.get("shopify_product_images") == [], "firecrawl fixture replay stays offline (no product-JSON fetch)", errors)
+
+    # Live path: og:image comes from Firecrawl metadata and the Shopify product JSON
+    # is fetched alongside the scrape. Stub both network calls.
+    original_post, original_fetch = firecrawl_scrape._post, firecrawl_scrape.fetch_shopify_product_images
+    original_key = os.environ.get("FIRECRAWL_API_KEY")
+    fetched: List[str] = []
+    try:
+        firecrawl_scrape._post = lambda url, *, api_key, timeout_s=30.0: ({"success": True, "data": {
+            "metadata": {"title": "Pouch", "ogImage": "//shop.example.com/cdn/shop/files/og.png"},
+            "json": {"main_image_url": "https://shop.example.com/cdn/shop/files/tile.png"},
+        }}, 200)
+        firecrawl_scrape.fetch_shopify_product_images = lambda url: fetched.append(url) or ["https://cdn.shopify.com/pouch.png"]
+        os.environ["FIRECRAWL_API_KEY"] = "test-key"
+        live = firecrawl_scrape.scrape("https://shop.example.com/products/pouch")
+    finally:
+        firecrawl_scrape._post, firecrawl_scrape.fetch_shopify_product_images = original_post, original_fetch
+        if original_key is None:
+            os.environ.pop("FIRECRAWL_API_KEY", None)
+        else:
+            os.environ["FIRECRAWL_API_KEY"] = original_key
+    assert_true(fetched == ["https://shop.example.com/products/pouch"], "firecrawl live scrape fetches Shopify product JSON", errors)
+    assert_true(live.get("shopify_product_images") == ["https://cdn.shopify.com/pouch.png"], "firecrawl live scrape carries shopify_product_images", errors)
+    assert_true(live.get("og_image") == "https://shop.example.com/cdn/shop/files/og.png", "firecrawl adapter carries normalized og:image", errors)
 
     # Firecrawl adapter: live path requires a key
     saved_key = os.environ.pop("FIRECRAWL_API_KEY", None)
