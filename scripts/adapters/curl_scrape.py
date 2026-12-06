@@ -11,6 +11,8 @@ from html import unescape
 from pathlib import Path
 from typing import Any
 
+from .shopify_product import fetch_shopify_product_images
+
 
 def _first(pattern: str, text: str) -> str:
     m = re.search(pattern, text, flags=re.I | re.S)
@@ -57,6 +59,12 @@ def scrape(url: str, *, fixture_dir: Path | None = None) -> dict:
 
     imgs = re.findall(r'<img[^>]+src=["\'](.*?)["\']', html, flags=re.I | re.S)
     imgs += re.findall(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\'](.*?)["\']', html, flags=re.I)
+    og_image = (
+        _first(r'<meta[^>]+property=["\']og:image:secure_url["\'][^>]+content=["\'](.*?)["\']', html)
+        or _first(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\'](.*?)["\']', html)
+    ).strip()
+    if og_image.startswith("//"):
+        og_image = "https:" + og_image
 
     clean_imgs = []
     for i in imgs:
@@ -118,10 +126,12 @@ def scrape(url: str, *, fixture_dir: Path | None = None) -> dict:
         "meta_description": meta_desc,
         "og_title": og_title,
         "og_description": og_desc,
+        "og_image": og_image or None,
         "h1": h1s,
         "image_urls": uniq[:40],
         "json_ld": json_ld[:8],
         "shopify_product_json": shopify_product,
+        "shopify_product_images": fetch_shopify_product_images(url),
         "metafields": metafields,
         "degraded_mode": True,
         "scraper": "curl",

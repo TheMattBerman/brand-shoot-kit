@@ -10,6 +10,11 @@ they were built:
 - a placeholder PNG whose pixels match the committed one keeps the committed
   bytes (zlib output differs between Python builds), and the hashes in the
   manifests are rewritten to match
+- staleness is judged on decoded pixels: a manifest hash field that describes a
+  PNG in the bundle (image_sha256/image_path, sha256/path) is compared as the
+  hash of that PNG's decoded pixels, never as raw file-byte hashes, so encoder
+  differences between machines are not reported as stale; likewise an export
+  render_mode that only says whether Pillow was installed
 
 Usage:
   golden_sync.py --staging DIR --dest DIR --repo-root DIR [--check]
@@ -19,13 +24,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import re
 import shutil
 import struct
 import sys
 import zlib
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 TEXT_SUFFIXES = {".json", ".md", ".txt", ".html"}
 FIXED_COMPACT = "20000101T000000Z"
@@ -104,6 +110,61 @@ def png_pixels(data: bytes) -> Optional[bytes]:
     return struct.pack(">IIB", width, height, color_type) + bytes(out)
 
 
+# Export render modes that write the source pixels unchanged. Which one appears
+# depends only on whether Pillow is installed on the building machine; the
+# output files themselves are compared by pixels.
+SAME_PIXELS_RENDER_MODES = {"copy:pil_unavailable", "render:passthrough-dimensions"}
+
+# (hash key, path key) pairs whose hash describes the file at the path.
+HASH_PATH_KEYS = (("image_sha256", "image_path"), ("sha256", "path"))
+
+
+def pixel_digest(data: bytes) -> str:
+    """Encoder-independent digest of an image: hash of decoded pixels when the
+    PNG is decodable, else of the raw bytes."""
+    px = png_pixels(data)
+    if px is not None:
+        return "pixels:" + hashlib.sha256(px).hexdigest()
+    return "bytes:" + hashlib.sha256(data).hexdigest()
+
+
+def canonical(rel: Path, data: bytes, read_file: Callable[[Path], Optional[bytes]]) -> bytes:
+    """Comparison form of a bundle file. JSON hash fields that describe a PNG in
+    the same bundle are replaced by that PNG's pixel digest. Everything else is
+    compared byte for byte."""
+    if rel.suffix.lower() != ".json":
+        return data
+    try:
+        doc = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return data
+    cache: Dict[str, Optional[str]] = {}
+
+    def digest_for(path: str) -> Optional[str]:
+        if path not in cache:
+            blob = read_file(Path(path)) if path.lower().endswith(".png") and not path.startswith("/") else None
+            cache[path] = pixel_digest(blob) if blob is not None else None
+        return cache[path]
+
+    def walk(node: Any) -> Any:
+        if isinstance(node, list):
+            return [walk(v) for v in node]
+        if not isinstance(node, dict):
+            return node
+        out = {k: walk(v) for k, v in node.items()}
+        if out.get("render_mode") in SAME_PIXELS_RENDER_MODES:
+            out["render_mode"] = "same-pixels"
+        for hash_key, path_key in HASH_PATH_KEYS:
+            path = node.get(path_key)
+            if isinstance(node.get(hash_key), str) and isinstance(path, str):
+                digest = digest_for(path)
+                if digest is not None:
+                    out[hash_key] = digest
+        return out
+
+    return json.dumps(walk(doc), sort_keys=True).encode("utf-8")
+
+
 def normalize_text(text: str, staging: Path, repo_root: Path) -> str:
     for base, repl in ((staging, ""), (repo_root, "")):
         text = text.replace(str(base) + "/", repl)
@@ -158,7 +219,24 @@ def main() -> int:
         f.relative_to(dest) for f in dest.rglob("*") if f.is_file() and "__pycache__" not in f.parts
     } if dest.exists() else set()
 
-    changed = [rel for rel, data in outputs.items() if not (dest / rel).exists() or (dest / rel).read_bytes() != data]
+    def read_staged(rel: Path) -> Optional[bytes]:
+        return outputs.get(rel)
+
+    def read_dest(rel: Path) -> Optional[bytes]:
+        target = dest / rel
+        return target.read_bytes() if target.is_file() else None
+
+    def is_changed(rel: Path, data: bytes) -> bool:
+        old = read_dest(rel)
+        if old is None:
+            return True
+        if old == data:
+            return False
+        if rel.suffix.lower() == ".png":
+            return pixel_digest(old) != pixel_digest(data)
+        return canonical(rel, old, read_dest) != canonical(rel, data, read_staged)
+
+    changed = [rel for rel, data in outputs.items() if is_changed(rel, data)]
     removed = sorted(existing_files - set(outputs))
 
     if args.check:
