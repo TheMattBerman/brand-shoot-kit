@@ -82,7 +82,7 @@ This suite is "actually good" only when each module has:
 
 ## Actual Skill Directories
 
-The suite now includes real OpenClaw skill folders under `skills/`:
+The suite includes agent skill folders (plain `SKILL.md`) under `skills/`:
 
 - `skills/brand-scout/`
 - `skills/product-preservation/`
@@ -92,5 +92,6 @@ The suite now includes real OpenClaw skill folders under `skills/`:
 - `skills/qa-reroll/`
 - `skills/export-packager/`
 - `skills/memory-writer/`
+- `skills/stealads-handoff/` (optional: approved shots to StealAds brand images + campaign)
 
 The root `brand-shoot-kit` skill orchestrates the full workflow. The subskills are narrower modules with their own trigger descriptions and behavior contracts.

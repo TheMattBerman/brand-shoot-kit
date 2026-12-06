@@ -1,13 +1,6 @@
 ---
 name: brand-scout
 description: "Extract brand/product evidence from an ecommerce product URL before any Brand Shoot Kit planning or generation. Use for PDP scouting, source evidence capture, product image URL collection, degraded-mode notes, and scout.json creation. Do not use for ad spying or competitor ad research."
-metadata:
-  openclaw:
-    emoji: "🔎"
-    user-invocable: true
-    requires:
-      bins: ["bash", "python3"]
-      env: []
 ---
 
 # Brand Scout

@@ -37,12 +37,37 @@ try:  # pragma: no cover - optional dependency
 except Exception:  # pragma: no cover - optional dependency
     Image = None  # type: ignore
 
-RATIO_SIZE_MAP: Dict[str, Dict[str, Tuple[int, int] | str]] = {
-    "1:1": {"provider_size": "1024x1024", "final_dimensions": (1024, 1024)},
-    "4:5": {"provider_size": "1024x1536", "final_dimensions": (1024, 1280)},
-    "9:16": {"provider_size": "1024x1536", "final_dimensions": (1080, 1920)},
-    "16:9": {"provider_size": "1536x1024", "final_dimensions": (1920, 1080)},
+# Image model tiers. `standard` is the everyday default; `premium` is an explicit
+# opt-in for the most capable (slower) model. `--model` overrides either.
+MODEL_TIERS: Dict[str, str] = {
+    "standard": "gpt-image-2.6-flare",
+    "premium": "gpt-image-2.6-sunburst",
 }
+DEFAULT_TIER = "standard"
+DEFAULT_QUALITY = "high"
+QUALITY_CHOICES = ["auto", "low", "medium", "high", "xhigh", "max"]
+
+# Older GPT Image models only accept the three fixed sizes, so they need a
+# crop to reach 4:5 / 9:16 / 16:9. Newer models render the exact ratio natively
+# (edges in multiples of 16).
+LEGACY_FIXED_SIZE_MODELS = {"gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5", "gpt-image-2"}
+
+RATIO_SIZE_MAP: Dict[str, Dict[str, Tuple[int, int] | str]] = {
+    "1:1": {"provider_size": "1024x1024", "native_size": "1024x1024", "final_dimensions": (1024, 1024)},
+    "4:5": {"provider_size": "1024x1536", "native_size": "1024x1280", "final_dimensions": (1024, 1280)},
+    "9:16": {"provider_size": "1024x1536", "native_size": "1152x2048", "final_dimensions": (1080, 1920)},
+    "16:9": {"provider_size": "1536x1024", "native_size": "2048x1152", "final_dimensions": (1920, 1080)},
+}
+
+
+def resolve_model(tier: str, override: Optional[str]) -> str:
+    if override:
+        return override
+    return MODEL_TIERS.get(tier, MODEL_TIERS[DEFAULT_TIER])
+
+
+def supports_native_ratio(model: str) -> bool:
+    return model not in LEGACY_FIXED_SIZE_MODELS
 
 
 def normalize_ratio(value: str | None) -> str:
@@ -61,10 +86,11 @@ def parse_size(size: str) -> Tuple[int, int]:
         raise ValueError(f"invalid size: {size}") from exc
 
 
-def resolve_render_spec(*, ratio: str, requested_size: str) -> Dict[str, Any]:
+def resolve_render_spec(*, ratio: str, requested_size: str, model: str = MODEL_TIERS[DEFAULT_TIER]) -> Dict[str, Any]:
     normalized_ratio = normalize_ratio(ratio)
     mapped = RATIO_SIZE_MAP[normalized_ratio]
-    provider_size = str(mapped["provider_size"]) if requested_size == "auto" else requested_size
+    size_key = "native_size" if supports_native_ratio(model) else "provider_size"
+    provider_size = str(mapped[size_key]) if requested_size == "auto" else requested_size
     final_dimensions = tuple(mapped["final_dimensions"])  # type: ignore[arg-type]
     return {
         "requested_ratio": normalized_ratio,
@@ -106,9 +132,14 @@ def image_dimensions_from_path(path: Path) -> Optional[Tuple[int, int]]:
 
 
 def postprocess_to_ratio(image_bytes: bytes, target_dims: Tuple[int, int]) -> Tuple[bytes, Tuple[int, int], str]:
+    parsed = parse_png_dimensions(image_bytes)
+    if parsed == tuple(target_dims):
+        return image_bytes, parsed, "none:native-size-match"
     if Image is None:  # pragma: no cover - optional dependency
-        parsed = parse_png_dimensions(image_bytes)
-        return image_bytes, parsed or target_dims, "none:pillow_unavailable"
+        mode = "none:pillow_unavailable"
+        if parsed and target_dims[1] and abs(parsed[0] / parsed[1] - target_dims[0] / target_dims[1]) < 0.01:
+            mode = "none:native-ratio-match(pillow_unavailable_for_resize)"
+        return image_bytes, parsed or target_dims, mode
 
     with Image.open(io.BytesIO(image_bytes)) as img:  # pragma: no cover - exercised only in live mode
         src_w, src_h = img.size
@@ -131,9 +162,16 @@ def postprocess_to_ratio(image_bytes: bytes, target_dims: Tuple[int, int]) -> Tu
 
 
 class OpenAIImageProvider:
-    def __init__(self, api_key: str, model: str) -> None:
+    def __init__(self, api_key: str, model: str, quality: str = DEFAULT_QUALITY) -> None:
         self.api_key = api_key
         self.model = model
+        self.quality = quality
+
+    def _base_fields(self, prompt: str, size: str) -> Dict[str, str]:
+        fields = {"model": self.model, "prompt": prompt, "size": size}
+        if self.quality and self.quality != "auto":
+            fields["quality"] = self.quality
+        return fields
 
     def generate(self, prompt: str, size: str, reference_image_path: Optional[Path] = None) -> Tuple[bytes, str]:
         if reference_image_path:
@@ -141,11 +179,7 @@ class OpenAIImageProvider:
         return self._generate_text_only(prompt, size)
 
     def _generate_text_only(self, prompt: str, size: str) -> Tuple[bytes, str]:
-        payload = {
-            "model": self.model,
-            "prompt": prompt,
-            "size": size,
-        }
+        payload = self._base_fields(prompt, size)
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
             "https://api.openai.com/v1/images/generations",
@@ -173,7 +207,9 @@ class OpenAIImageProvider:
         mime_type = mimetypes.guess_type(reference_image_path.name)[0] or "image/png"
         filename = reference_image_path.name
 
-        # Some API variants accept `image[]`; others accept `image`. Try both.
+        # Current Image API takes `image[]`; older variants took `image`. Only fall
+        # back when the error is about the field itself, so an unrelated 4xx
+        # never triggers a second paid call.
         attempts = [("image[]",), ("image",)]
         last_error = ""
         for field_name_tuple in attempts:
@@ -181,11 +217,7 @@ class OpenAIImageProvider:
             boundary = f"----brandshootkit-{uuid.uuid4().hex}"
             body = build_multipart_form_data(
                 boundary=boundary,
-                fields={
-                    "model": self.model,
-                    "prompt": prompt,
-                    "size": size,
-                },
+                fields=self._base_fields(prompt, size),
                 files=[(field_name, filename, mime_type, image_bytes)],
             )
             req = urllib.request.Request(
@@ -204,7 +236,10 @@ class OpenAIImageProvider:
             except urllib.error.HTTPError as exc:
                 details = exc.read().decode("utf-8", errors="replace")
                 last_error = f"OpenAI image edit failed ({exc.code}) [{field_name}]: {details}"
-                if exc.code not in {400, 404, 409, 415, 422}:
+                field_error = exc.code in {400, 422} and (
+                    "image[]" in details or "unknown parameter" in details.lower() or "unrecognized" in details.lower()
+                )
+                if not field_error:
                     raise RuntimeError(last_error) from exc
             except urllib.error.URLError as exc:
                 raise RuntimeError(f"OpenAI request failed: {exc}") from exc
@@ -275,7 +310,19 @@ def parse_args() -> argparse.Namespace:
         help="Generation provider mode (default: dry-run). `codex-native` writes an agent handoff.",
     )
     p.add_argument("--live", action="store_true", help="Call OpenAI Images API (requires OPENAI_API_KEY)")
-    p.add_argument("--model", default="gpt-image-2", help="OpenAI image model (live mode)")
+    p.add_argument(
+        "--tier",
+        choices=sorted(MODEL_TIERS),
+        default=DEFAULT_TIER,
+        help=f"Image model tier (live mode): standard={MODEL_TIERS['standard']} (default), premium={MODEL_TIERS['premium']} (opt-in)",
+    )
+    p.add_argument("--model", default=None, help="Explicit OpenAI image model id; overrides --tier")
+    p.add_argument("--quality", choices=QUALITY_CHOICES, default=DEFAULT_QUALITY, help="Image quality (live mode)")
+    p.add_argument(
+        "--allow-no-reference",
+        action="store_true",
+        help="Allow live generation without a real product reference image (off by default: product truth first)",
+    )
     p.add_argument(
         "--size",
         default="auto",
@@ -511,6 +558,7 @@ def main() -> int:
         return 2
     if args.live:
         args.provider = "live"
+    args.model = resolve_model(args.tier, args.model)
 
     if args.size != "auto":
         try:
@@ -563,20 +611,28 @@ def main() -> int:
         if not os.environ.get("OPENAI_API_KEY"):
             print("error: --live set but OPENAI_API_KEY is not available", file=sys.stderr)
             return 2
-        provider = OpenAIImageProvider(os.environ["OPENAI_API_KEY"], args.model)
+        provider = OpenAIImageProvider(os.environ["OPENAI_API_KEY"], args.model, args.quality)
 
     reference_image_path, reference_image_url, reference_notes, reference_mode = resolve_reference_image(
         args=args,
         packet_dir=packet_dir,
         mode=mode,
     )
+    if mode == "live" and reference_image_path is None and not args.allow_no_reference:
+        print(
+            "error: no usable product reference image (notes: "
+            + ("; ".join(reference_notes) or "none")
+            + "). Pass --reference-image PATH_OR_URL, or --allow-no-reference to generate text-only.",
+            file=sys.stderr,
+        )
+        return 2
 
     run_stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     entries: List[Dict[str, Any]] = []
     native_requests: List[Dict[str, Any]] = []
 
     for shot in shots:
-        render_spec = resolve_render_spec(ratio=str(shot.get("ratio", "1:1")), requested_size=args.size)
+        render_spec = resolve_render_spec(ratio=str(shot.get("ratio", "1:1")), requested_size=args.size, model=args.model)
         requested_ratio = render_spec["requested_ratio"]
         provider_size = render_spec["provider_size"]
         final_dimensions = tuple(render_spec["final_dimensions"])
@@ -630,6 +686,10 @@ def main() -> int:
             except Exception as exc:  # pragma: no cover
                 entry["status"] = "error"
                 entry["error"] = str(exc)
+                entry["image_sha256"] = None
+                # Never leave a stale image from an earlier run where QA would score it.
+                if image_path.exists():
+                    image_path.unlink()
         elif mode == "codex-native":
             entry["status"] = "awaiting_agent_generation"
             entry["requires_agent"] = True
@@ -662,6 +722,8 @@ def main() -> int:
         "output_dir": str(out_dir),
         "provider": mode,
         "model": args.model if mode == "live" else "none",
+        "model_tier": args.tier if mode == "live" else "none",
+        "quality": args.quality if mode == "live" else "none",
         "size": args.size,
         "native_generation_requests_path": str(native_requests_path) if mode == "codex-native" else None,
         "reference_image_mode": reference_mode,
@@ -700,6 +762,9 @@ def main() -> int:
             },
         )
     print(str(manifest_path))
+    errors = sum(1 for e in entries if e.get("status") == "error")
+    if errors:
+        print(f"warning: {errors} shot(s) failed to generate; see manifest errors", file=sys.stderr)
     return 0
 
 

@@ -1,13 +1,6 @@
 ---
 name: visual-gap-audit
 description: "Audit an ecommerce product page's missing visual assets for Brand Shoot Kit. Use for PDP/lifestyle/model/detail/marketplace/social/email gap matrices and conversion-priority shot recommendations."
-metadata:
-  openclaw:
-    emoji: "🧩"
-    user-invocable: true
-    requires:
-      bins: ["python3"]
-      env: []
 ---
 
 # Visual Gap Audit

@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Brand Shoot Kit is an end-to-end AI brand photo shoot operator for ecommerce brands. Give it a product URL. The pipeline scouts the page, builds a preservation brief, plans a 12-shot pack, generates ratio-aware images, QA-scores every frame, rerolls failures, exports channel-ready assets, and renders a static `index.html` review frontend at the packet root.
 
-**Scope:** ecommerce website, PDP, lifestyle, email, organic social, marketplace, and catalog imagery. **Not for paid ads.** Ads are out of scope by design — that lane belongs to StealAds. If a feature request reads as "ad creative" or "ad-spy," push back and route it.
+**Scope:** ecommerce website, PDP, lifestyle, email, organic social, marketplace, and catalog imagery. **The kit doesn't make ads.** Ad creative and ad-spy belong to StealAds. When someone wants ads, the kit hands its QA-approved shots to StealAds (`scripts/stealads-handoff.py` + `skills/stealads-handoff/`) instead of growing its own ad features. Push back on "make ads here" requests and route them through that handoff.
 
 The shareable artifact is **the packet**, specifically `<packet>/index.html` — a premium gallery with images, QA scores, exports, reference image, and provenance. Not the JSON. Not the terminal output. The frontend.
 
@@ -60,9 +60,10 @@ Stage-by-stage:
 4. **Shot plan** (`scripts/modules/shoot_director.py`) writes `shoot-plan.json` — category-aware PDP / lifestyle / social / email / marketplace shot plan.
 5. **Prompt factory** (`scripts/modules/prompt_factory.py`) writes `prompts.json` — shot-specific prompts with scale, human, context, and negative constraints.
 6. **Generate** (`scripts/generate-images.py`) writes `assets/generated/*` plus a generation manifest. Dry-run by default. Live mode requires `OPENAI_API_KEY` and explicit `--live` (or `--live-confirm` via the proof runner).
-7. **QA** (`scripts/qa-images.py`) writes `assets/generated/qa-results.json` — six-criteria weighted scores plus reroll queue. Deterministic scoring by default, optional OpenAI vision mode.
+7. **QA** (`scripts/qa-images.py`) writes `assets/generated/qa-results.json` — six-criteria weighted scores plus reroll queue. `--live` sends the reference image and the generated frame to a vision model (default `gpt-5.6`) with the preservation brief. Product accuracy below 85 fails. Without `--live`, scores are simulated (hash-derived) for evals and dry runs. They can never pass a real image: real images go to `manual_review`.
 8. **Reroll** (`scripts/reroll-failed.py`) writes `assets/generated/reroll-manifest.json` — rerun failed shots with rewritten prompts and the same product reference. Default `--reroll dry` exercises the path without burning paid calls.
-9. **Export** (`scripts/export-packager.py`) writes `assets/exports/**` plus dimensions metadata.
+9. **Export** (`scripts/export-packager.py`) writes `assets/exports/**` plus dimensions metadata. Only a real QA pass (or `pass_after_reroll` from live QA) is `approve`.
+9b. **StealAds handoff** (`scripts/stealads-handoff.py`) writes `stealads/stealads-handoff.json` plus upload-ready copies. Local only, no network, no spend. The agent-side `skills/stealads-handoff/SKILL.md` drives the StealAds connector.
 10. **Review frontend** (`scripts/package-review-artifacts.py`) writes `index.html` plus the legacy `assets/review/contact-sheet.html`.
 
 Two orchestrators sit on top:
@@ -77,7 +78,7 @@ Each stage must complete before the next begins. Artifacts are first-class — d
 The same eight modules show up in two places, intentionally:
 
 - **`scripts/modules/<name>.py`** are the deterministic Python module-owner entrypoints. They are where the actual logic lives. Imported by `run-brand-shoot.py` and runnable standalone.
-- **`skills/<name>/SKILL.md`** are the prompt modules consumed by an agent (OpenClaw, Claude Code, Cowork). They reference the module scripts by relative path and carry trigger descriptions plus behavior contracts.
+- **`skills/<name>/SKILL.md`** are the prompt modules consumed by an agent (Claude Code, Cowork, Codex, anything that reads `SKILL.md`). They reference the module scripts by relative path and carry trigger descriptions plus behavior contracts.
 
 The eight modules are: `brand-scout`, `product-preservation`, `visual-gap-audit`, `shoot-director`, `prompt-factory`, `qa-reroll`, `export-packager`, `memory-writer`. The root `SKILL.md` is the orchestrator. Subskills are narrower.
 
@@ -142,7 +143,7 @@ These are product constraints, not style preferences. Violating them breaks the 
 
 External services (OpenAI Images, Firecrawl, Google AI, Replicate, Apify) are accessed through narrow adapters. Adapters fetch, normalize, and write JSON — no strategic reasoning. Keep them runnable standalone.
 
-Env shape lives in `openclaw.example.json`. Required for live: `OPENAI_API_KEY`. Optional: `FIRECRAWL_API_KEY`, `GOOGLE_AI_API_KEY`, `REPLICATE_API_TOKEN`, `APIFY_API_TOKEN`.
+Env shape lives in `.env.example`. Live generation defaults to `gpt-image-2.6-flare` (`--tier standard`); `--tier premium` opts into `gpt-image-2.6-sunburst`. Required for live: `OPENAI_API_KEY`. Optional: `FIRECRAWL_API_KEY`, `GOOGLE_AI_API_KEY`, `REPLICATE_API_TOKEN`, `APIFY_API_TOKEN`.
 
 ## Testing
 
@@ -154,13 +155,15 @@ Add coverage when you change a module:
 - new category guardrail → extend the relevant golden run
 - new stage artifact → update `references/module-contracts/`
 
+Golden runs under `examples/golden-runs/` are committed fixtures. `./scripts/build-golden-runs.sh` builds them in a temp dir and normalizes paths, timestamps and placeholder PNG bytes (via `scripts/golden_sync.py`), so a rebuild is a no-op unless pipeline output changed. Evals only run `--check` and never write under `examples/`. When a check reports them stale, rebuild and commit the diff on purpose.
+
 Eval failures should be loud. The harness is the only thing standing between a code change and a regressed live shoot.
 
 ## Public-release bar
 
 This package is intended to be cloneable by an operator with no prior context. Before changes land, verify:
 
-- `openclaw.example.json` lists every env key referenced by adapters, with no private defaults.
+- `.env.example` lists every env key referenced by adapters, with no private defaults.
 - `./doctor.sh` reports cleanly on a fresh clone.
 - `./evals/run.py` passes against the committed fixtures and golden runs.
 - The README dry-proof path runs end-to-end without `OPENAI_API_KEY`.

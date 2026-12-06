@@ -1,14 +1,7 @@
 ---
 name: brand-shoot-kit
-description: "Turn a product URL or product image into a brand-aware ecommerce shoot plan: brand read, visual gap audit, shoot strategy, shot list, GPT Image-ready prompts, QA rubric, and export map. Use for PDP/lifestyle/model/seasonal product photography systems. Do not use for ad spying, competitor ad intelligence, paid-social creative mining, or media-buying analysis."
-metadata:
-  openclaw:
-    emoji: "📸"
-    user-invocable: true
-    primaryEnv: OPENAI_API_KEY
-    requires:
-      bins: ["bash", "python3"]
-      env: []
+description: "Turn a product URL or product image into a brand-aware ecommerce shoot plan: brand read, visual gap audit, shoot strategy, shot list, GPT Image-ready prompts, QA rubric, and export map. Use for PDP/lifestyle/model/seasonal product photography systems. Do not use for ad spying, competitor ad intelligence, paid-social creative mining, or media-buying analysis. To turn approved shots into ads, hand off with the stealads-handoff skill."
+compatibility: "Requires bash and python3. OPENAI_API_KEY only for live image generation and live QA."
 ---
 
 # Brand Shoot Kit
@@ -57,6 +50,9 @@ Also include asset folder targets:
 8. QA rubric/report: pass/fail gates and rejection triggers.
 9. Export map: where each approved asset goes.
 10. Memory: note what to preserve/avoid next run.
+11. Optional, ads: if the user wants ads from the shoot, run `scripts/stealads-handoff.py` and follow `skills/stealads-handoff/SKILL.md`. Brand Shoot Kit never makes ads itself.
+
+Live image generation defaults to `gpt-image-2.6-flare` (`--tier standard`). `--tier premium` opts into `gpt-image-2.6-sunburst`, which is more capable but slower. Live QA compares every frame against the real product reference image, and only live QA can pass a shot.
 
 When deterministic orchestration is requested (URL/scout JSON -> packet), use:
 - `scripts/run-brand-shoot.py` for URL/scout-to-packet

@@ -342,6 +342,95 @@ def _hash_dossier_no(packet: Path) -> str:
     return f"{digest[:4]}-{digest[4:8]}"
 
 
+def stealads_panel(packet: Path, page_base: Path) -> str:
+    """'Next: ads' panel (StealAds integrations #1 brand assets and #2 campaign)."""
+    handoff_path = packet / "stealads" / "stealads-handoff.json"
+    results_path = packet / "stealads" / "stealads-results.json"
+    packet_arg = html.escape(str(packet))
+    head = (
+        '<section class="stealads" aria-label="StealAds handoff">'
+        '<div class="stealads-head">'
+        '<span class="stealads-eyebrow">Next · Paid ads</span>'
+        '<h2>Turn the approved shots into ads</h2>'
+        '<p>This shoot doesn\'t make ads. It hands its QA-approved, product-accurate images to '
+        '<a href="https://stealads.ai" target="_blank" rel="noopener">StealAds</a> as brand images, '
+        'then StealAds makes an image campaign that features them. Every credit-spending step '
+        'shows a cost preview first.</p>'
+        '</div>'
+    )
+    try:
+        handoff = json.loads(handoff_path.read_text(encoding="utf-8")) if handoff_path.exists() else None
+    except Exception:
+        handoff = None
+    if handoff is None:
+        return (
+            head
+            + '<p class="stealads-note">Not packaged yet. Run '
+            f'<code>./scripts/stealads-handoff.py --packet {packet_arg}</code>, then ask your agent to '
+            '<strong>send this shoot to StealAds</strong>.</p></section>'
+        )
+
+    assets = handoff.get("assets") or []
+    primary = handoff.get("brand_asset_handoff", {}).get("primary_product_candidate")
+    if not assets:
+        msg = html.escape(str(handoff.get("next_step") or "No QA-approved shots to hand off yet."))
+        return head + f'<p class="stealads-note">{msg}</p></section>'
+
+    results: Dict[str, Any] = {}
+    if results_path.exists():
+        try:
+            results = json.loads(results_path.read_text(encoding="utf-8"))
+        except Exception:
+            results = {}
+    uploaded = {str(u.get("asset_id")): u for u in (results.get("uploaded") or [])}
+
+    tiles = []
+    for a in assets:
+        src_rel = a.get("upload_path") or a.get("source_path") or ""
+        src = html.escape(relpath(packet / src_rel, page_base)) if src_rel else ""
+        badges = [html.escape(str(a.get("asset_type")))]
+        if a.get("asset_id") == primary:
+            badges.append("primary")
+        if not a.get("qa_verified"):
+            badges.append("unverified")
+        if str(a.get("asset_id")) in uploaded:
+            badges.append("in StealAds")
+        acc = a.get("product_accuracy")
+        tiles.append(
+            '<figure class="stealads-tile">'
+            f'<img src="{src}" alt="{html.escape(str(a.get("shot_name")))}" loading="lazy"/>'
+            '<figcaption>'
+            f'<span class="stealads-name">{html.escape(str(a.get("shot_name")))}</span>'
+            f'<span class="stealads-meta">{" · ".join(badges)}'
+            + (f" · accuracy {html.escape(str(acc))}" if acc is not None else "")
+            + "</span></figcaption></figure>"
+        )
+
+    campaign = results.get("campaign") or {}
+    if campaign:
+        status_line = (
+            f'Campaign {html.escape(str(campaign.get("status") or "started"))}'
+            + (f' · {html.escape(str(campaign.get("count")))} ads' if campaign.get("count") else "")
+            + (f' · {html.escape(str(campaign.get("size")))}' if campaign.get("size") else "")
+        )
+    elif uploaded:
+        status_line = f"{len(uploaded)} of {len(assets)} shots are in StealAds. No campaign started yet."
+    else:
+        status_line = f"{len(assets)} shots packaged. Nothing sent to StealAds yet."
+
+    agent_prompt = f"Send the Brand Shoot packet at {packet} to StealAds"
+    return (
+        head
+        + f'<p class="stealads-status">{status_line}</p>'
+        + '<div class="stealads-grid">' + "".join(tiles) + "</div>"
+        + '<div class="stealads-cta">'
+        + '<span class="stealads-eyebrow">Ask your agent (with the StealAds connector)</span>'
+        + f'<code id="stealads-prompt">{html.escape(agent_prompt)}</code>'
+        + '<button type="button" id="stealads-copy">Copy</button>'
+        + "</div></section>"
+    )
+
+
 def build_gallery_html(
     *,
     packet: Path,
@@ -371,6 +460,7 @@ def build_gallery_html(
     reference_path = str(reference_image) if reference_image else "none"
     run_log = packet / "live-proof-commands.log"
     dossier_no = _hash_dossier_no(packet)
+    stealads_block = stealads_panel(packet, page_base)
 
     total = len(rows)
     approve_n = decision_counts.get("approve", 0)
@@ -1112,6 +1202,26 @@ def build_gallery_html(
     }}
 
     /* ─── Responsive ─────────────────────────────────────────────────────── */
+    .stealads {{
+      margin: 56px 0 8px; padding: 32px; border: 1px solid var(--rule);
+      background: var(--paper-warm);
+    }}
+    .stealads-head h2 {{ font-family: 'Fraunces', serif; font-size: 28px; margin: 6px 0 10px; color: var(--ink); }}
+    .stealads-head p, .stealads-note, .stealads-status {{ color: var(--ink-soft); max-width: 68ch; line-height: 1.55; }}
+    .stealads-head a {{ color: var(--vermilion); }}
+    .stealads-eyebrow {{ font-family: 'Geist Mono', monospace; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--vermilion); }}
+    .stealads-status {{ font-family: 'Geist Mono', monospace; font-size: 13px; margin: 14px 0; }}
+    .stealads-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; margin: 18px 0; }}
+    .stealads-tile {{ margin: 0; }}
+    .stealads-tile img {{ width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border: 1px solid var(--rule-soft); background: var(--paper-deep); display: block; }}
+    .stealads-tile figcaption {{ display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }}
+    .stealads-name {{ font-size: 13px; color: var(--ink); }}
+    .stealads-meta {{ font-family: 'Geist Mono', monospace; font-size: 11px; color: var(--ink-faint); }}
+    .stealads-cta {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }}
+    .stealads-cta .stealads-eyebrow {{ flex-basis: 100%; }}
+    .stealads code, .stealads-cta code {{ font-family: 'Geist Mono', monospace; font-size: 12px; background: var(--paper); border: 1px solid var(--rule-soft); padding: 8px 10px; overflow-wrap: anywhere; }}
+    .stealads-cta button {{ font: inherit; font-size: 12px; padding: 8px 14px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); cursor: pointer; }}
+
     @media (max-width: 1080px) {{
       .masthead {{ grid-template-columns: 1fr; gap: 36px; }}
       .ref-plate {{ grid-template-columns: 1fr; gap: 28px; }}
@@ -1246,6 +1356,9 @@ def build_gallery_html(
       {cards}
     </section>
 
+    <!-- StealAds handoff -->
+    {stealads_block}
+
     <!-- Colophon -->
     <footer class="colophon">
       <div>
@@ -1315,6 +1428,16 @@ def build_gallery_html(
       }}
 
       [decision, qa, channel, name].forEach((el) => el && el.addEventListener('input', applyFilters));
+
+      const copyBtn = document.getElementById('stealads-copy');
+      const promptEl = document.getElementById('stealads-prompt');
+      if (copyBtn && promptEl) {{
+        copyBtn.addEventListener('click', () => {{
+          const text = promptEl.textContent || '';
+          const done = () => {{ copyBtn.textContent = 'Copied'; setTimeout(() => (copyBtn.textContent = 'Copy'), 1600); }};
+          if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, () => {{}});
+        }});
+      }}
       applyFilters();
     }})();
   </script>

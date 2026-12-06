@@ -1,13 +1,6 @@
 ---
 name: shoot-director
 description: "Turn Brand Shoot Kit evidence and gaps into a focused ecommerce shoot strategy and 12-shot production plan. Use for creative direction, set/model choices, channel ratios, and production sequencing."
-metadata:
-  openclaw:
-    emoji: "🎬"
-    user-invocable: true
-    requires:
-      bins: ["python3"]
-      env: []
 ---
 
 # Shoot Director

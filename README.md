@@ -2,13 +2,13 @@
 
 **An end-to-end AI brand photo shoot operator for ecommerce. Turn a product URL into a full website / PDP / lifestyle / email / social / marketplace image library, with QA, reroll, channel exports, and a magic-moment review frontend.**
 
-For ecommerce brands that need a real catalog of website and organic visuals. Not for ads. (Ads is [StealAds](https://stealads.com) territory.)
+For ecommerce brands that need a real catalog of website and organic visuals. It doesn't make ads. When you want ads, it hands its approved shots to [StealAds](https://stealads.ai).
 
-Built for [OpenClaw](https://openclaw.ai) and [Claude Cowork](https://claude.com/product/cowork) style agent workflows.
+Plain `SKILL.md` skills plus stdlib Python scripts. Works with any agent that reads skills: Claude Code, Claude Cowork, Codex, and others.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Built with OpenClaw](https://img.shields.io/badge/Built%20with-OpenClaw-blue)](https://openclaw.ai)
-[![Works with Claude Cowork](https://img.shields.io/badge/Works%20with-Claude%20Cowork-7c3aed)](https://claude.com/product/cowork)
+[![Agent Skills](https://img.shields.io/badge/Agent-Skills-blue)](#quick-start)
+[![Works with Claude Code](https://img.shields.io/badge/Works%20with-Claude%20Code-7c3aed)](https://claude.com/product/claude-code)
 
 ---
 
@@ -16,6 +16,7 @@ Built for [OpenClaw](https://openclaw.ai) and [Claude Cowork](https://claude.com
 
 ```text
 URL → Scout → Preserve → Shot Plan → Generate → QA → Reroll → Export → Review Frontend
+                                                                    ↘ StealAds handoff (optional, for ads)
 ```
 
 Give it a product URL. The agent does the rest:
@@ -29,6 +30,7 @@ Give it a product URL. The agent does the rest:
 7. **Rerolls** failures with rewritten prompts and the same product reference
 8. **Exports** channel-ready assets with manifest metadata
 9. **Renders** a static `index.html` review frontend so you can ship the run, not the JSON
+10. **Hands off** the approved shots to StealAds as brand images and an ad campaign, if you want ads
 
 Not a prompt dump. Not an ad creative tool. Not an ad-spy workflow. Not "make a pretty product image."
 
@@ -46,7 +48,7 @@ Generic AI is fast, but it breaks the things brands actually care about: package
 
 I built Brand Shoot Kit to put product truth first. Every run starts from source-page evidence and a real product reference image, then wraps generation in QA, reroll, export, and human review. It is the part of the workflow most AI image tools skip: the part that decides what to shoot, what must be preserved, and what counts as good enough to ship.
 
-This is the brand photo shoot for your website, your catalog, your email, your organic social, and your marketplace listings. It is *not* an ad creative tool. If you want competitive ad intelligence and ad creative production, that is what [StealAds](https://stealads.com) is for. Clean lanes, on purpose.
+This is the brand photo shoot for your website, your catalog, your email, your organic social, and your marketplace listings. It is *not* an ad creative tool. If you want competitive ad intelligence and ad creative production, that is what [StealAds](https://stealads.ai) is for. Clean lanes, connected on purpose.
 
 I'm open-sourcing it because every ecommerce brand running a real catalog deserves a production loop, not a prompt.
 
@@ -95,7 +97,7 @@ This is what you show someone. Not the JSON. Not the terminal output. The fronte
 
 ---
 
-## The 8 Skills
+## The 9 Skills
 
 Brand Shoot Kit ships as cooperating modules under `skills/`, not one monolithic prompt. Each skill has a deterministic input/output contract and at least one runnable script.
 
@@ -109,6 +111,7 @@ Brand Shoot Kit ships as cooperating modules under `skills/`, not one monolithic
 | `qa-reroll` | Scores each frame against the 6-criteria rubric and reruns failures with rewritten prompts |
 | `export-packager` | Renders channel-ready dimensions and writes a manifest the frontend can link from |
 | `memory-writer` | Stores what to preserve, avoid, and prefer next time |
+| `stealads-handoff` | Sends QA-approved shots to StealAds as brand images and starts an image campaign that features them, with a cost preview before anything is spent |
 
 Each skill is a plain markdown SKILL.md plus scripts. Any agent framework that reads skills can run this kit.
 
@@ -130,6 +133,7 @@ A full packet includes:
 | `assets/generated/reroll-manifest.json` | Reroll attempts and final status |
 | `assets/exports/**` | Channel-rendered assets with dimensions metadata |
 | `assets/review/contact-sheet.html` | Legacy-compatible review dashboard |
+| `stealads/stealads-handoff.json` | Approved shots packaged for StealAds (no network, no spend) |
 | `index.html` | Primary magic-moment frontend |
 
 ---
@@ -140,14 +144,15 @@ A full packet includes:
 
 - `bash` and `python3`
 - (For live mode) `OPENAI_API_KEY`
-- (Optional) [OpenClaw](https://openclaw.ai) installed if you want chat / cron / memory around the kit
+- (Optional) An agent that reads skills (Claude Code, Cowork, Codex) to drive the kit conversationally
+- (Optional) The [StealAds](https://stealads.ai) connector, to turn approved shots into ads
 
 ### 1. Clone and install
 
 ```bash
 git clone https://github.com/TheMattBerman/brand-shoot-kit.git
 cd brand-shoot-kit
-./install.sh                     # installs into ~/.clawd/skills/ by default
+./install.sh                     # installs into ~/.claude/skills/ (add --codex for ~/.codex/skills/)
 ```
 
 ### 2. Validate the environment
@@ -194,14 +199,32 @@ Once the 3-shot proof reads cleanly in `index.html`, drop `--max-shots` and run 
 
 ## Ratio-Aware Generation
 
-Shots do not just say they are different sizes. They actually render that way.
+Shots do not just say they are different sizes. They actually render that way. The current GPT Image models render each ratio natively, so nothing is cropped:
 
-| Requested Ratio | Final Dimensions |
-|---|---:|
-| `1:1` | `1024 × 1024` |
-| `4:5` | `1024 × 1280` |
-| `9:16` | `1080 × 1920` |
-| `16:9` | `1920 × 1080` |
+| Requested Ratio | Rendered At | Final Dimensions |
+|---|---:|---:|
+| `1:1` | `1024 × 1024` | `1024 × 1024` |
+| `4:5` | `1024 × 1280` | `1024 × 1280` |
+| `9:16` | `1152 × 2048` | `1080 × 1920` (with Pillow) |
+| `16:9` | `2048 × 1152` | `1920 × 1080` (with Pillow) |
+
+Without Pillow, 9:16 and 16:9 ship at the native size, which is already the exact ratio. Older fixed-size models (`--model gpt-image-2`) fall back to center crops.
+
+---
+
+## Image Models
+
+| Tier | Model | When |
+|---|---|---|
+| `standard` (default) | `gpt-image-2.6-flare` | Fast, high-quality everyday generation. Use it for most shoots. |
+| `premium` (opt-in) | `gpt-image-2.6-sunburst` | OpenAI's most capable image model. Slower; use it for hero shots and hard labels. |
+
+```bash
+./scripts/run-live-proof.sh --live-confirm --url "$URL" --out "$OUT" --tier premium   # opt in to Sunburst
+./scripts/run-live-proof.sh ... --quality xhigh                                        # auto|low|medium|high (default)|xhigh|max
+```
+
+`--model <id>` on `generate-images.py` overrides the tier with any model id.
 
 Each generation entry records `requested_ratio`, `provider_size`, `final_dimensions`, `postprocess_mode`, `reference_image_path`, `reference_image_url`, and `image_sha256` so the frontend can prove what was made and what it was made from.
 
@@ -246,7 +269,7 @@ This writes `assets/generated/generation-manifest.json` plus `assets/generated/n
 
 ## QA + Reroll Loop
 
-QA scores each frame across six weighted criteria:
+Live QA shows a vision model **the real product reference image next to the generated frame**, plus the preservation brief, and scores each frame across six weighted criteria:
 
 | Criterion | Weight |
 |---|---:|
@@ -256,6 +279,12 @@ QA scores each frame across six weighted criteria:
 | Scene realism | 15% |
 | Visual clarity | 10% |
 | Artifact risk | 10% |
+
+Hard gates on top of the weighted score:
+
+- **Product accuracy below 85 fails**, however good the rest looks.
+- **Only live, reference-compared QA can pass a shot.** Without `--live`, QA uses simulated scores that never look at the image. That mode exists so the evals and dry runs can exercise the pipeline, and it sends every real image to `manual_review`.
+- **No reference, no live run.** Live generation refuses to start without a real product reference image unless you pass `--allow-no-reference`.
 
 Reroll flow:
 
@@ -273,7 +302,7 @@ The point is not to pretend every AI output is good. The point is to catch failu
 |-------------|--------------|
 | Studio day rental: $2,000 | OpenAI image API: ~$0.10 per shot |
 | Photographer: $2,500 | Brand Shoot Kit: free |
-| Stylist + props: $1,200 | OpenClaw: free |
+| Stylist + props: $1,200 | Your agent: the one you already use |
 | Model + makeup: $1,500 | QA + reroll: built in |
 | Retoucher (12 shots): $1,800 | Human review: 10 minutes |
 | Reshoot if a shot fails: another $2,000+ | Reroll loop: included |
@@ -294,7 +323,7 @@ A real photo day still wins for hero brand campaigns and the once-a-quarter cent
 | **Optional alt providers** | `GOOGLE_AI_API_KEY`, `REPLICATE_API_TOKEN` | Drop-in alternatives for image generation |
 | **Optional social scouting** | `APIFY_API_TOKEN` | Pull additional brand reference imagery |
 
-See `openclaw.example.json` for the full env shape. Start at $0 with `--dry-run` and the deterministic fixtures, then add `OPENAI_API_KEY` when you want live shots.
+See `.env.example` for the full env shape. Start at $0 with `--dry-run` and the deterministic fixtures, then add `OPENAI_API_KEY` when you want live shots.
 
 ---
 
@@ -346,6 +375,7 @@ Category logic includes shot taxonomy, preservation constraints, scene hints, ne
 | `./scripts/reroll-failed.py` | Reroll failed or manual-review shots |
 | `./scripts/export-packager.py` | Render and export channel assets |
 | `./scripts/package-review-artifacts.py` | Build `index.html` and review artifacts |
+| `./scripts/stealads-handoff.py` | Package approved shots for StealAds (local only, no spend) |
 | `./evals/run.py` | Deterministic contract / eval harness |
 | `./doctor.sh` | Environment and end-to-end sanity check |
 
@@ -356,16 +386,16 @@ Category logic includes shot taxonomy, preservation constraints, scene hints, ne
 ```text
 brand-shoot-kit/
 ├── README.md                    # You're here
-├── SKILL.md                     # Root orchestrator skill (OpenClaw entrypoint)
+├── SKILL.md                     # Root orchestrator skill (agent entrypoint)
 ├── SUITE.md                     # Module graph and stage contracts
 ├── SPEC.md                      # Full product spec and build plan
 ├── LIVE-PROOF-PLAYBOOK.md       # The calibration loop from 3 shots to 12
 ├── REVIEW.md                    # Review notes and decisions
 ├── VERSION
 ├── doctor.sh                    # Environment + sanity check
-├── install.sh                   # Install skills into ~/.clawd/skills/
+├── install.sh                   # Install skills into ~/.claude/skills/ (and --codex)
 ├── uninstall.sh
-├── openclaw.example.json
+├── .env.example
 ├── skills/                      # ← THE CORE (works with any agent)
 │   ├── brand-scout/
 │   ├── product-preservation/
@@ -374,7 +404,8 @@ brand-shoot-kit/
 │   ├── prompt-factory/
 │   ├── qa-reroll/
 │   ├── export-packager/
-│   └── memory-writer/
+│   ├── memory-writer/
+│   └── stealads-handoff/
 ├── scripts/                     # Pipeline + module entrypoints
 │   ├── run-live-proof.sh
 │   ├── run-brand-shoot.py
@@ -402,7 +433,7 @@ Hard rules baked into every stage:
 2. **Diagnose before generating.** Scout, preserve, and audit gaps before any prompt is written.
 3. **The frontend is the deliverable.** Not the JSON. Not the terminal. The `index.html`.
 4. **Live mode is gated.** `--live-confirm` plus `OPENAI_API_KEY` plus capped shot count. No accidental spend.
-5. **QA is the gate, not a suggestion.** Failed shots get a reroll, not a pass.
+5. **QA is the gate, not a suggestion.** Only live QA against the reference image can approve a shot. Failed shots get a reroll, not a pass.
 6. **Reference imagery is real or the run does not start.** No story art, no tout art, no logos masquerading as packaging.
 
 ---
@@ -421,16 +452,35 @@ Brand Shoot Kit is that loop in repo form.
 
 ---
 
-## More OpenClaw Kits
+## Send the Shoot to StealAds (for ads)
+
+Brand Shoot Kit still doesn't make ads. When you want ads, it hands its approved images to [StealAds](https://stealads.ai):
+
+1. **Brand images.** QA-approved shots are uploaded as StealAds brand images (product, lifestyle, model). With your OK, the most accurate product shot becomes the brand's primary product image, so every StealAds ad starts from a label-accurate product.
+2. **Campaign.** StealAds makes an image campaign that features that product image, in the ratio you pick. You see a cost preview and approve it before any credits are spent.
+
+```bash
+./scripts/stealads-handoff.py --packet <packet>   # runs automatically in run-live-proof.sh
+```
+
+Then tell your agent (with the StealAds connector): *"send this shoot to StealAds"*. The `stealads-handoff` skill takes it from there. The packet's `index.html` gets a "Turn the approved shots into ads" panel showing what's queued and what's already in StealAds.
+
+Only shots that passed live, reference-compared QA are handed off. `--include-unverified` adds real images still in manual review, clearly flagged.
+
+**Image size.** The StealAds connector takes images two ways: inline upload (up to 512 KiB) or import from a public HTTPS URL (up to 10 MiB). Host the packet and pass `--public-base-url https://…/<packet>` to send full-resolution files by URL. Otherwise the handoff makes an upload copy under 512 KiB: a JPEG when Pillow is installed, and the original file when it's already small enough.
+
+---
+
+## More Kits
 
 Run this alongside the rest of the kit set for a full brand and growth loop. Each kit owns its lane:
 
 - **[Creator Breakout Kit](https://github.com/TheMattBerman/creator-breakout-kit)** — Strategy layer that finds breakout creator angles, hooks, and concepts before you pay to source or produce
 - **[SEO Kit](https://github.com/TheMattBerman/seo-kit)** — AI agent that finds keywords, writes content, builds backlinks, monitors rankings, and self-improves
 - **[Outcome Kit](https://github.com/TheMattBerman/outcome-kit)** — Finds fake winners, real winners, and conversion leaks across ads, pages, and outcomes
-- **[StealAds](https://stealads.com)** — Competitive ad intelligence and ad creative. The ads lane. Brand Shoot Kit deliberately does not overlap.
+- **[StealAds](https://stealads.ai)** — Competitive ad intelligence and ad creative. The ads lane. Brand Shoot Kit feeds it product-accurate images instead of making ads itself.
 
-Brand Shoot Kit feeds the website and the organic channels. The shoot becomes the PDP hero, the article image, the landing page asset, the email hero, the marketplace listing, and the organic social post. Not the paid ad.
+Brand Shoot Kit feeds the website and the organic channels. The shoot becomes the PDP hero, the article image, the landing page asset, the email hero, the marketplace listing, and the organic social post. For the paid ad, it hands off to StealAds.
 
 ---
 

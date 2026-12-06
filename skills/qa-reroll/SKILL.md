@@ -1,14 +1,6 @@
 ---
 name: qa-reroll
 description: "Score generated Brand Shoot Kit images for product accuracy, realism, brand fit, commerce usefulness, and artifact risk. Use for QA reports, reject queues, reroll decisions, and correction prompts."
-metadata:
-  openclaw:
-    emoji: "✅"
-    user-invocable: true
-    primaryEnv: OPENAI_API_KEY
-    requires:
-      bins: ["python3"]
-      env: []
 ---
 
 # QA Reroll

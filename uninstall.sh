@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SKILL_NAME="brand-shoot-kit"
-TARGET_BASE="${HOME}/.clawd/skills"
+TARGET_BASE="${HOME}/.claude/skills"
 FORCE=0
 
 usage() {
