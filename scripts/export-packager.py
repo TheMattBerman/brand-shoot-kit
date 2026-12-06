@@ -96,6 +96,7 @@ def index_reroll(reroll: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
 def decision_for_asset(qa_status: str, reroll_status: str, record_status: str) -> str:
     if record_status in {"missing-source"} or reroll_status == "reroll_exhausted":
         return "reject"
+    # Only a real QA pass approves. Simulated or unverified rerolls still need review.
     if qa_status == "pass" or reroll_status == "pass_after_reroll":
         return "approve"
     if qa_status in {"fail", "manual_review"}:

@@ -4,7 +4,7 @@
 **Alternate names:** ShootScout, Virtual Shoot Kit, Catalog Studio, Brand Studio Kit, Product Shoot Agent  
 **Status:** Draft spec  
 **Owner:** Matt Berman / Big Players  
-**Built for:** OpenClaw agent workflows  
+**Built for:** Agent-skill workflows (Claude Code, Cowork, Codex). Originally specced for OpenClaw.  
 **Primary model moment:** GPT Image 2 / next-gen image models with strong product preservation, text rendering, and scene control
 
 ---

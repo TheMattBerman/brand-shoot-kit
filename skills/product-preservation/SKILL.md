@@ -1,13 +1,6 @@
 ---
 name: product-preservation
 description: "Create the immutable product truth and preservation brief for Brand Shoot Kit outputs. Use when product shape, packaging, label text, claims, variants, compliance, or distortion risk must be protected before image generation."
-metadata:
-  openclaw:
-    emoji: "🧴"
-    user-invocable: true
-    requires:
-      bins: ["python3"]
-      env: []
 ---
 
 # Product Preservation

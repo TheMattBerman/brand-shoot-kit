@@ -2,7 +2,7 @@
 
 Brand Shoot Kit is a production system for ecommerce brand photo shoots, not a prompt generator.
 
-**Scope:** website, PDP, lifestyle, email, organic social, marketplace, and catalog imagery. **Out of scope:** paid ad creative, ad-spy, competitive ad intelligence. Those belong to StealAds. Keep the lanes clean.
+**Scope:** website, PDP, lifestyle, email, organic social, marketplace, and catalog imagery. **Out of scope:** making paid ad creative, ad-spy, competitive ad intelligence. Those belong to StealAds. The kit's one link to ads is the StealAds handoff (`skills/stealads-handoff/`), which sends approved shots to StealAds as brand images and a campaign. Keep the lanes clean.
 
 ## Mission
 
@@ -88,7 +88,7 @@ Each stage must complete before the next begins. Artifacts flow through the pack
 **Purpose:** Score each frame against the six-criteria rubric. Rerun failures with rewritten prompts and the same product reference.
 **Scripts:** `scripts/qa-images.py`, `scripts/reroll-failed.py`, `scripts/modules/qa_reroll.py`
 **Output:** `assets/generated/qa-results.json`, `assets/generated/reroll-manifest.json`, `05-qa-report.md`.
-**Mode:** Deterministic scoring by default, optional OpenAI vision mode for live runs.
+**Mode:** Live mode compares each frame to the real product reference with a vision model and is the only mode that can pass a shot. Default mode uses simulated scores for evals and dry runs, and sends real images to manual review.
 
 ### skills/export-packager — Channel Renders
 

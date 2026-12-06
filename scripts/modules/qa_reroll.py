@@ -18,7 +18,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--run-qa", action="store_true", help="Refresh qa-results.json before reroll")
     p.add_argument("--threshold", default="80.0", help="QA threshold when --run-qa is used")
     p.add_argument("--max-attempts", default="2", help="Max reroll attempts")
-    p.add_argument("--live", action="store_true", help="Use live reroll mode")
+    p.add_argument("--live", action="store_true", help="Use live QA + live reroll (spends; requires OPENAI_API_KEY)")
     return p.parse_args()
 
 
@@ -30,11 +30,15 @@ def main() -> int:
     args = parse_args()
     packet = str(Path(args.packet).resolve())
     if args.run_qa:
-        run_cmd([str(QA_SCRIPT), "--packet", packet, "--threshold", str(args.threshold)])
+        qa_cmd = [str(QA_SCRIPT), "--packet", packet, "--threshold", str(args.threshold)]
+        if args.live:
+            qa_cmd.append("--live")
+        run_cmd(qa_cmd)
 
     reroll_cmd = [str(REROLL_SCRIPT), "--packet", packet, "--max-attempts", str(args.max_attempts)]
     if args.live:
-        reroll_cmd.append("--live")
+        # Live rerolls are only judged by live, reference-compared QA.
+        reroll_cmd.extend(["--live", "--live-qa", "--qa-threshold", str(args.threshold)])
     run_cmd(reroll_cmd)
     print(str(Path(packet) / "assets" / "generated" / "reroll-manifest.json"))
     return 0

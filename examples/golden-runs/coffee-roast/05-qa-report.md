@@ -24,49 +24,50 @@
 
 ## Automated QA Runs
 
-### Run qa-20260427T220657Z
-- Timestamp (UTC): 20260427T220657Z
+### Run qa-20000101T000000Z
+- Timestamp (UTC): 20000101T000000Z
 - Mode: deterministic-manual
-- Source manifest: `/home/matt/clawd/projects/brand-shoot-kit/examples/golden-runs/coffee-roast/assets/generated/generation-manifest.json`
+- Source manifest: `assets/generated/generation-manifest.json`
 - Pass: 0 / 12
 - Fail: 0
 - Manual review required: 12
 
 | Asset | Status | Score | Top Reasons |
 |---|---|---:|---|
-| shot-01 (Clean front pack hero) | manual_review | 69.15 | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
-| shot-02 (Roast label/detail angle) | manual_review | 66.3 | dry-run placeholder asset requires manual visual review; product framing may be too weak for commerce |
-| shot-03 (Beans texture + supporting props) | manual_review | 75.0 | dry-run placeholder asset requires manual visual review; possible soft-focus or legibility issue |
-| shot-04 (Pour-over product-in-use counter scene) | manual_review | 70.45 | dry-run placeholder asset requires manual visual review; product framing may be too weak for commerce |
-| shot-05 (Hand scoop scale proof) | manual_review | 69.95 | dry-run placeholder asset requires manual visual review; product framing may be too weak for commerce |
-| shot-06 (Bundle + contents pantry spread) | manual_review | 69.95 | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
-| shot-07 (Human brew body-crop in-use) | manual_review | 72.95 | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
-| shot-08 (Email morning hero) | manual_review | 73.5 | dry-run placeholder asset requires manual visual review; product framing may be too weak for commerce |
-| shot-09 (Holiday gifting stack) | manual_review | 67.1 | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
-| shot-10 (Marketplace white-ground) | manual_review | 60.65 | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
-| shot-11 (Social brew square) | manual_review | 75.15 | dry-run placeholder asset requires manual visual review; possible soft-focus or legibility issue |
-| shot-12 (Story brew vertical) | manual_review | 74.55 | dry-run placeholder asset requires manual visual review; product framing may be too weak for commerce |
+| shot-01 (Clean front pack hero) | manual_review | 66.85 | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
+| shot-02 (Roast label/detail angle) | manual_review | 73.25 | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
+| shot-03 (Beans texture + supporting props) | manual_review | 77.45 | dry-run placeholder asset requires manual visual review; possible soft-focus or legibility issue |
+| shot-04 (Pour-over product-in-use counter scene) | manual_review | 71.45 | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
+| shot-05 (Hand scoop scale proof) | manual_review | 75.75 | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
+| shot-06 (Bundle + contents pantry spread) | manual_review | 59.05 | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
+| shot-07 (Human brew body-crop in-use) | manual_review | 73.9 | dry-run placeholder asset requires manual visual review; product framing may be too weak for commerce |
+| shot-08 (Email morning hero) | manual_review | 71.65 | dry-run placeholder asset requires manual visual review; product framing may be too weak for commerce |
+| shot-09 (Holiday gifting stack) | manual_review | 71.95 | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
+| shot-10 (Marketplace white-ground) | manual_review | 72.95 | dry-run placeholder asset requires manual visual review; possible soft-focus or legibility issue |
+| shot-11 (Social brew square) | manual_review | 60.4 | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
+| shot-12 (Story brew vertical) | manual_review | 65.25 | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
 
 ## Reroll History
 
-### Reroll Run reroll-20260427T220657Z
-- Timestamp (UTC): 20260427T220657Z
+### Reroll Run reroll-20000101T000000Z
+- Timestamp (UTC): 20000101T000000Z
 - Mode: dry-run-simulated
 - Eligible shots: 12
-- Converged: 12
+- Converged (live QA pass): 0
+- Rerolled but unverified/simulated: 12
 - Exhausted: 0
 
 | Asset | Original Status | Attempts | Final Status | Reason |
 |---|---|---:|---|---|
-| shot-01 (Clean front pack hero) | manual_review | 1 | pass_after_reroll | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
-| shot-02 (Roast label/detail angle) | manual_review | 2 | pass_after_reroll | dry-run placeholder asset requires manual visual review; product framing may be too weak for commerce |
-| shot-03 (Beans texture + supporting props) | manual_review | 2 | pass_after_reroll | dry-run placeholder asset requires manual visual review; possible soft-focus or legibility issue |
-| shot-04 (Pour-over product-in-use counter scene) | manual_review | 1 | pass_after_reroll | dry-run placeholder asset requires manual visual review; product framing may be too weak for commerce |
-| shot-05 (Hand scoop scale proof) | manual_review | 1 | pass_after_reroll | dry-run placeholder asset requires manual visual review; product framing may be too weak for commerce |
-| shot-06 (Bundle + contents pantry spread) | manual_review | 1 | pass_after_reroll | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
-| shot-07 (Human brew body-crop in-use) | manual_review | 2 | pass_after_reroll | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
-| shot-08 (Email morning hero) | manual_review | 1 | pass_after_reroll | dry-run placeholder asset requires manual visual review; product framing may be too weak for commerce |
-| shot-09 (Holiday gifting stack) | manual_review | 1 | pass_after_reroll | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
-| shot-10 (Marketplace white-ground) | manual_review | 1 | pass_after_reroll | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
-| shot-11 (Social brew square) | manual_review | 2 | pass_after_reroll | dry-run placeholder asset requires manual visual review; possible soft-focus or legibility issue |
-| shot-12 (Story brew vertical) | manual_review | 2 | pass_after_reroll | dry-run placeholder asset requires manual visual review; product framing may be too weak for commerce |
+| shot-01 (Clean front pack hero) | manual_review | 1 | simulated_pass_after_reroll | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
+| shot-02 (Roast label/detail angle) | manual_review | 1 | simulated_pass_after_reroll | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
+| shot-03 (Beans texture + supporting props) | manual_review | 2 | simulated_pass_after_reroll | dry-run placeholder asset requires manual visual review; possible soft-focus or legibility issue |
+| shot-04 (Pour-over product-in-use counter scene) | manual_review | 2 | simulated_pass_after_reroll | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
+| shot-05 (Hand scoop scale proof) | manual_review | 1 | simulated_pass_after_reroll | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
+| shot-06 (Bundle + contents pantry spread) | manual_review | 1 | simulated_pass_after_reroll | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
+| shot-07 (Human brew body-crop in-use) | manual_review | 2 | simulated_pass_after_reroll | dry-run placeholder asset requires manual visual review; product framing may be too weak for commerce |
+| shot-08 (Email morning hero) | manual_review | 1 | simulated_pass_after_reroll | dry-run placeholder asset requires manual visual review; product framing may be too weak for commerce |
+| shot-09 (Holiday gifting stack) | manual_review | 1 | simulated_pass_after_reroll | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
+| shot-10 (Marketplace white-ground) | manual_review | 1 | simulated_pass_after_reroll | dry-run placeholder asset requires manual visual review; possible soft-focus or legibility issue |
+| shot-11 (Social brew square) | manual_review | 1 | simulated_pass_after_reroll | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |
+| shot-12 (Story brew vertical) | manual_review | 2 | simulated_pass_after_reroll | dry-run placeholder asset requires manual visual review; possible label/geometry mismatch risk |

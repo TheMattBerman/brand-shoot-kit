@@ -1,15 +1,25 @@
 #!/usr/bin/env python3
 """QA scoring for generated Brand Shoot assets.
 
-Default mode is deterministic/manual-friendly scoring from generation manifests.
-Use `--live` for OpenAI vision scoring when credentials are available.
+Two modes:
+
+- `--live`: a vision model looks at the generated image *side by side with the
+  real product reference image* and the preservation brief, and judges product
+  fidelity against the reference, not just the prompt. This is the only mode
+  that can mark a real image `pass`.
+- default (`deterministic-manual`): simulated, hash-derived scores that exist to
+  exercise the reroll/export/review flow in evals and dry runs. It never looks
+  at pixels, so it can never approve a real image; anything that isn't a dry-run
+  placeholder is routed to `manual_review`.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
+import mimetypes
 import os
 import re
 import sys
@@ -19,9 +29,14 @@ from datetime import datetime, timezone
 
 UTC = timezone.utc
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from packet_utils import dump_json, ensure_packet_dir, load_json
+
+DEFAULT_VISION_MODEL = "gpt-5.6"
+# Product truth gate: a shot that fails fidelity to the reference fails QA no
+# matter how pretty the weighted score is.
+PRODUCT_ACCURACY_FLOOR = 85
 
 CRITERIA: List[Tuple[str, int]] = [
     ("product_accuracy", 30),
@@ -38,33 +53,78 @@ class OpenAIVisionProvider:
         self.api_key = api_key
         self.model = model
 
-    def score(self, image_path: Path, shot: Dict[str, Any]) -> Dict[str, Any]:
-        image_bytes = image_path.read_bytes()
-        b64 = __import__("base64").b64encode(image_bytes).decode("ascii")
+    def score(
+        self,
+        image_path: Path,
+        shot: Dict[str, Any],
+        reference_path: Optional[Path] = None,
+        preservation_rules: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        def data_url(path: Path) -> str:
+            mime = mimetypes.guess_type(path.name)[0] or "image/png"
+            return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
 
-        instructions = (
-            "Return strict JSON only with keys: scores, reject_reasons, pass, summary. "
-            "scores must include product_accuracy, commerce_usefulness, brand_fit, scene_realism, visual_clarity, artifact_risk with 0-100 integers."
-        )
+        rules = "\n".join(f"- {r}" for r in (preservation_rules or [])[:20]) or "- (no preservation brief found)"
+        if reference_path is not None:
+            fidelity_task = (
+                "IMAGE 1 is the REAL product reference. IMAGE 2 is the AI-generated candidate. "
+                "Score product_accuracy by comparing IMAGE 2 against IMAGE 1: package shape and proportions, "
+                "label text and logo (spelling, placement, hierarchy), colors and finishes, cap/closure, "
+                "product count and variant. Any changed, invented, or illegible label text, wrong variant, "
+                "or wrong count is a reject reason and product_accuracy must be below 70."
+            )
+        else:
+            fidelity_task = (
+                "No reference image is available, so product fidelity cannot be verified. "
+                "Score product_accuracy no higher than 60 and add the reject reason "
+                "'no reference image: product fidelity unverified'."
+            )
         prompt = (
-            f"You are QA reviewing an ecommerce product image. "
+            "You are the QA gate for an ecommerce product photo shoot. Product truth beats aesthetics.\n"
+            f"{fidelity_task}\n"
             f"Shot: {shot.get('shot_name')} | Ratio: {shot.get('ratio')} | Use case: {shot.get('use_case')}\n"
             f"Prompt intent: {shot.get('prompt')}\n"
             f"Negative constraints: {', '.join(shot.get('negative_constraints', []))}\n"
-            "Flag reject_reasons when fidelity or commerce utility fails."
+            f"Must-preserve rules:\n{rules}\n"
+            "Also reject for: fake badges/claims/certifications, malformed hands touching product, "
+            "product too small or obscured for commerce use, extra unwanted products.\n"
+            "Scores are 0-100 integers. artifact_risk: 100 means NO visible artifacts."
         )
 
+        content: List[Dict[str, Any]] = [{"type": "input_text", "text": prompt}]
+        if reference_path is not None:
+            content.append({"type": "input_text", "text": "IMAGE 1 (real product reference):"})
+            content.append({"type": "input_image", "image_url": data_url(reference_path)})
+            content.append({"type": "input_text", "text": "IMAGE 2 (generated candidate):"})
+        content.append({"type": "input_image", "image_url": data_url(image_path)})
+
+        score_props = {key: {"type": "integer"} for key, _ in CRITERIA}
         payload = {
             "model": self.model,
-            "input": [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "input_text", "text": instructions + "\n" + prompt},
-                        {"type": "input_image", "image_url": f"data:image/png;base64,{b64}"},
-                    ],
+            "input": [{"role": "user", "content": content}],
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": "brand_shoot_qa",
+                    "strict": True,
+                    "schema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["scores", "reject_reasons", "pass", "summary"],
+                        "properties": {
+                            "scores": {
+                                "type": "object",
+                                "additionalProperties": False,
+                                "required": [key for key, _ in CRITERIA],
+                                "properties": score_props,
+                            },
+                            "reject_reasons": {"type": "array", "items": {"type": "string"}},
+                            "pass": {"type": "boolean"},
+                            "summary": {"type": "string"},
+                        },
+                    },
                 }
-            ],
+            },
         }
 
         req = urllib.request.Request(
@@ -135,7 +195,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--manifest", help="Path to generation manifest (default: latest in assets/generated)")
     p.add_argument("--out", help="QA JSON output path (default: <packet>/assets/generated/qa-results.json)")
     p.add_argument("--live", action="store_true", help="Use OpenAI vision scoring")
-    p.add_argument("--model", default="gpt-4.1-mini", help="OpenAI vision model for live mode")
+    p.add_argument("--model", default=DEFAULT_VISION_MODEL, help="OpenAI vision model for live mode")
     p.add_argument("--threshold", type=float, default=80.0, help="Pass threshold (0-100)")
     return p.parse_args()
 
@@ -155,7 +215,10 @@ def resolve_manifest(packet_dir: Path, override: str) -> Path:
 
 
 def deterministic_scores(entry: Dict[str, Any]) -> Dict[str, int]:
-    seed_text = f"{entry.get('asset_id')}|{entry.get('shot_name')}|{entry.get('prompt')}|{entry.get('image_sha256', '')}"
+    # Dry-run placeholders: leave the PNG hash out so simulated scores don't
+    # change with the zlib build that compressed the placeholder.
+    image_hash = "" if entry.get("dry_run", False) else entry.get("image_sha256", "")
+    seed_text = f"{entry.get('asset_id')}|{entry.get('shot_name')}|{entry.get('prompt')}|{image_hash}"
     digest = hashlib.sha256(seed_text.encode("utf-8")).hexdigest()
     nums = [int(digest[i : i + 2], 16) for i in range(0, 24, 2)]
 
@@ -236,6 +299,8 @@ def normalize_live_response(resp: Dict[str, Any], entry: Dict[str, Any], thresho
     scores = {key: int(scores_in.get(key, 0)) for key, _ in CRITERIA}
     score = weighted_score(scores)
     reject_reasons = [str(r) for r in (resp.get("reject_reasons") or [])]
+    if scores["product_accuracy"] < PRODUCT_ACCURACY_FLOOR:
+        reject_reasons.append(f"product_accuracy {scores['product_accuracy']} below floor {PRODUCT_ACCURACY_FLOOR}")
     passed = bool(resp.get("pass", False)) and score >= threshold and not reject_reasons
 
     return {
@@ -247,7 +312,35 @@ def normalize_live_response(resp: Dict[str, Any], entry: Dict[str, Any], thresho
         "status": "pass" if passed else "fail",
         "reject_reasons": reject_reasons,
         "reroll_instruction": entry.get("reroll_if_failed", ""),
+        "summary": str(resp.get("summary", "")),
+        "reference_compared": bool(entry.get("_reference_compared")),
     }
+
+
+def load_preservation_rules(packet_dir: Path) -> List[str]:
+    path = packet_dir / "preservation.json"
+    if not path.exists():
+        return []
+    try:
+        data = load_json(path)
+    except Exception:
+        return []
+    rules: List[str] = []
+    for key in ("must_preserve", "never_change", "distortion_risks"):
+        value = data.get(key)
+        if isinstance(value, list):
+            rules.extend(str(v) for v in value if v)
+        elif isinstance(value, str) and value:
+            rules.append(value)
+    return rules
+
+
+def entry_reference(entry: Dict[str, Any], manifest: Dict[str, Any]) -> Optional[Path]:
+    raw = entry.get("reference_image_path") or manifest.get("reference_image_path")
+    if not raw:
+        return None
+    path = Path(str(raw))
+    return path if path.exists() else None
 
 
 def main() -> int:
@@ -274,10 +367,17 @@ def main() -> int:
         mode = "live-openai-vision"
         vision = OpenAIVisionProvider(key, args.model)
 
+    preservation_rules = load_preservation_rules(packet_dir)
     results: List[Dict[str, Any]] = []
     for entry in entries:
         image_path = Path(entry.get("image_path", ""))
-        if not image_path.exists():
+        if entry.get("status") in {"error", "awaiting_agent_generation"} or not image_path.exists():
+            if entry.get("status") == "error":
+                reason = f"generation error: {entry.get('error', 'unknown')}"
+            elif entry.get("status") == "awaiting_agent_generation":
+                reason = "awaiting agent generation"
+            else:
+                reason = "missing generated image file"
             results.append(
                 {
                     "asset_id": entry.get("asset_id"),
@@ -286,7 +386,7 @@ def main() -> int:
                     "scores": {k: 0 for k, _ in CRITERIA},
                     "weighted_score": 0,
                     "status": "fail",
-                    "reject_reasons": ["missing generated image file"],
+                    "reject_reasons": [reason],
                     "reroll_instruction": entry.get("reroll_if_failed", ""),
                 }
             )
@@ -294,8 +394,11 @@ def main() -> int:
 
         if vision is not None:
             try:
-                live_resp = vision.score(image_path, entry)
-                item = normalize_live_response(live_resp, entry, args.threshold)
+                reference_path = entry_reference(entry, manifest)
+                live_resp = vision.score(image_path, entry, reference_path, preservation_rules)
+                item = normalize_live_response(
+                    live_resp, {**entry, "_reference_compared": reference_path is not None}, args.threshold
+                )
                 results.append(item)
                 continue
             except Exception as exc:  # pragma: no cover - live path
@@ -319,7 +422,11 @@ def main() -> int:
         if entry.get("dry_run", False):
             status = "manual_review"
         else:
-            status = "pass" if score >= args.threshold and not reject_reasons else "fail"
+            # Simulated scores never looked at this real image: it cannot pass here.
+            status = "manual_review"
+            reject_reasons = [
+                "unverified: simulated scoring cannot see the image; re-run QA with --live or review by eye"
+            ] + [r for r in reject_reasons if "simulated" not in r]
 
         results.append(
             {
@@ -331,6 +438,7 @@ def main() -> int:
                 "status": status,
                 "reject_reasons": reject_reasons,
                 "reroll_instruction": entry.get("reroll_if_failed", ""),
+                "scores_simulated": True,
             }
         )
 

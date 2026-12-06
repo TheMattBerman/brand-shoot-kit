@@ -2,12 +2,12 @@
 
 - QA mode: deterministic-manual
 - QA pass/fail/manual: 0/0/12
-- Reroll convergence: 11 pass after reroll
-- Reroll exhausted: 1
+- Reroll convergence: 0 pass after reroll
+- Reroll exhausted: 0
 
 ## Repeated Failure Patterns
 - dry-run placeholder asset requires manual visual review (12)
 - weighted score below threshold (12)
-- possible label/geometry mismatch risk (7)
-- possible soft-focus or legibility issue (7)
-- product framing may be too weak for commerce (6)
+- possible label/geometry mismatch risk (9)
+- product framing may be too weak for commerce (5)
+- possible soft-focus or legibility issue (4)

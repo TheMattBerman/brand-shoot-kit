@@ -8,7 +8,7 @@ usage() {
 Usage: ./scripts/run-live-proof.sh --url PRODUCT_URL --out OUTDIR [options]
 
 Operator-safe one-product proof pipeline:
-  scout/packet -> generate -> qa -> reroll (optional) -> export -> review-pack -> summary
+  scout/packet -> generate -> qa -> reroll (optional) -> export -> stealads handoff -> review-pack -> summary
   live generation auto-selects a safe reference image from scout evidence when available.
 
 Required:
@@ -22,6 +22,11 @@ Safety controls:
 Cost controls:
   --max-shots N          Max shots to generate for proof (default: 3)
   --reroll MODE          Reroll mode: off | dry | live (default: dry)
+
+Image model:
+  --tier TIER            standard (gpt-image-2.6-flare, default) | premium (gpt-image-2.6-sunburst, opt-in)
+  --quality Q            auto | low | medium | high | xhigh | max (default: high)
+  --reference-image SRC  Product reference image path or URL (default: auto-selected from scout)
 
 Other:
   --qa-threshold N       QA pass threshold 0-100 (default: 80)
@@ -37,6 +42,9 @@ OUT=""
 MAX_SHOTS=3
 QA_THRESHOLD=80
 REROLL_MODE="dry"
+TIER="standard"
+QUALITY="high"
+REFERENCE_IMAGE=""
 DRY_RUN=false
 LIVE_CONFIRM=false
 SCRAPER="auto"
@@ -75,6 +83,18 @@ while [[ $# -gt 0 ]]; do
       SCRAPER="${2:-}"
       shift 2
       ;;
+    --tier)
+      TIER="${2:-}"
+      shift 2
+      ;;
+    --quality)
+      QUALITY="${2:-}"
+      shift 2
+      ;;
+    --reference-image)
+      REFERENCE_IMAGE="${2:-}"
+      shift 2
+      ;;
     --help|-h)
       usage
       exit 0
@@ -110,6 +130,22 @@ case "$SCRAPER" in
   auto|curl|firecrawl) ;;
   *)
     echo "error: --scraper must be one of: auto, curl, firecrawl" >&2
+    exit 1
+    ;;
+esac
+
+case "$TIER" in
+  standard|premium) ;;
+  *)
+    echo "error: --tier must be one of: standard, premium" >&2
+    exit 1
+    ;;
+esac
+
+case "$QUALITY" in
+  auto|low|medium|high|xhigh|max) ;;
+  *)
+    echo "error: --quality must be one of: auto, low, medium, high, xhigh, max" >&2
     exit 1
     ;;
 esac
@@ -232,7 +268,10 @@ fi
 # 2) generate
 GEN_CMD=("$ROOT_DIR/scripts/generate-images.py" --packet "$OUT" --limit "$MAX_SHOTS")
 if [[ "$MODE" == "live" ]]; then
-  GEN_CMD+=(--live --auto-reference-image)
+  GEN_CMD+=(--live --auto-reference-image --tier "$TIER" --quality "$QUALITY")
+  if [[ -n "$REFERENCE_IMAGE" ]]; then
+    GEN_CMD+=(--reference-image "$REFERENCE_IMAGE")
+  fi
 fi
 run_cmd "${GEN_CMD[@]}"
 
@@ -249,13 +288,16 @@ if [[ "$REROLL_MODE" == "off" ]]; then
 else
   REROLL_CMD=("$ROOT_DIR/scripts/reroll-failed.py" --packet "$OUT")
   if [[ "$REROLL_MODE" == "live" ]]; then
-    REROLL_CMD+=(--live --live-qa --qa-threshold "$QA_THRESHOLD")
+    REROLL_CMD+=(--live --live-qa --qa-threshold "$QA_THRESHOLD" --tier "$TIER")
   fi
   run_cmd "${REROLL_CMD[@]}"
 fi
 
 # 5) export
 run_cmd "$ROOT_DIR/scripts/export-packager.py" --packet "$OUT"
+
+# 5b) StealAds handoff (local packaging only; no network, no spend)
+run_cmd "$ROOT_DIR/scripts/stealads-handoff.py" --packet "$OUT"
 
 # Write command log before the frontend is packaged so index.html can show provenance as present.
 printf '%s\n' "${COMMANDS[@]}" > "$RUN_LOG"

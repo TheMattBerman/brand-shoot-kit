@@ -9,6 +9,14 @@ usage() {
 Usage: $0 [--check]
 
 Build or verify deterministic no-spend golden run bundles.
+
+Bundles are built in a temp dir, then normalized (packet-relative paths, fixed
+timestamps, committed PNG bytes kept when pixels match) before syncing into
+examples/golden-runs/. So a rebuild on any machine is a no-op unless pipeline
+output really changed.
+
+  --check   Rebuild in a temp dir and fail if the committed bundles are
+            incomplete or stale. Writes nothing under examples/.
 USAGE
 }
 
@@ -61,18 +69,22 @@ check_bundle() {
   return $missing
 }
 
+STAGING_ROOT="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/bsk-golden.XXXXXX")" && pwd -P)"
+trap 'rm -rf "$STAGING_ROOT"' EXIT
+
 build_bundle() {
   local name="$1"
   local fixture="$2"
   local brand="$3"
   local product="$4"
-  local bundle="${GOLDEN_DIR}/${name}"
+  local bundle="${STAGING_ROOT}/${name}"
 
   rm -rf "$bundle"
   mkdir -p "$bundle/input"
 
   cp "$fixture" "$bundle/input/scout-fixture.json"
 
+  {
   "${ROOT_DIR}/scripts/run-brand-shoot.py" \
     --scout-json "$fixture" \
     --brand "$brand" \
@@ -84,6 +96,7 @@ build_bundle() {
   "${ROOT_DIR}/scripts/reroll-failed.py" --packet "$bundle"
   "${ROOT_DIR}/scripts/export-packager.py" --packet "$bundle" --out "$bundle/assets/exports/final"
   "${ROOT_DIR}/scripts/modules/memory_writer.py" --packet "$bundle"
+  } >/dev/null
 
   cat > "${bundle}/README.md" <<README
 # ${name}
@@ -108,14 +121,20 @@ BUNDLES=(
 if [[ "$CHECK_ONLY" -eq 1 ]]; then
   failures=0
   for spec in "${BUNDLES[@]}"; do
-    IFS='|' read -r name _fixture _brand _product <<<"$spec"
+    IFS='|' read -r name fixture brand product <<<"$spec"
     bundle="${GOLDEN_DIR}/${name}"
     if ! check_bundle "$bundle"; then
+      failures=$((failures+1))
+      continue
+    fi
+    build_bundle "$name" "$fixture" "$brand" "$product"
+    if ! "${ROOT_DIR}/scripts/golden_sync.py" --check \
+        --staging "${STAGING_ROOT}/${name}" --dest "$bundle" --repo-root "$ROOT_DIR"; then
       failures=$((failures+1))
     fi
   done
   if [[ "$failures" -gt 0 ]]; then
-    echo "golden check failed: ${failures} bundle(s) incomplete"
+    echo "golden check failed: ${failures} bundle(s) incomplete or stale; run ./scripts/build-golden-runs.sh and commit"
     exit 1
   fi
   echo "golden check passed"
@@ -125,6 +144,8 @@ fi
 for spec in "${BUNDLES[@]}"; do
   IFS='|' read -r name fixture brand product <<<"$spec"
   build_bundle "$name" "$fixture" "$brand" "$product"
+  "${ROOT_DIR}/scripts/golden_sync.py" \
+    --staging "${STAGING_ROOT}/${name}" --dest "${GOLDEN_DIR}/${name}" --repo-root "$ROOT_DIR"
   check_bundle "${GOLDEN_DIR}/${name}"
 done
 

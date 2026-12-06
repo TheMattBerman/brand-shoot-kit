@@ -1,13 +1,6 @@
 ---
 name: memory-writer
 description: "Write reusable Brand Shoot Kit memory after a product shoot: product preservation lessons, winning visual directions, failed prompts, QA risks, and future-shot guidance."
-metadata:
-  openclaw:
-    emoji: "🧠"
-    user-invocable: true
-    requires:
-      bins: ["python3"]
-      env: []
 ---
 
 # Memory Writer

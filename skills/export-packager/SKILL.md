@@ -1,13 +1,6 @@
 ---
 name: export-packager
 description: "Package approved Brand Shoot Kit assets into channel-specific ecommerce export folders and manifests. Use for PDP/social/email/marketplace maps, naming, export manifests, and handoff-ready asset organization."
-metadata:
-  openclaw:
-    emoji: "📦"
-    user-invocable: true
-    requires:
-      bins: ["python3"]
-      env: []
 ---
 
 # Export Packager

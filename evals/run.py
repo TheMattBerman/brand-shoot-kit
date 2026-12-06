@@ -608,11 +608,94 @@ def eval_live_proof_no_spend_defaults(errors: List[str]) -> None:
         assert_true("generated-image-card" in html_text, "live-proof index has generated image cards", errors)
 
 
+def eval_qa_gates_and_stealads_handoff(errors: List[str]) -> None:
+    """No-spend checks: simulated QA can't approve real images, live generation
+    refuses to run without a reference, and the StealAds handoff only takes
+    live-QA passes."""
+    src = TMP / "live-proof-no-spend"
+    if not (src / "assets" / "generated" / "generation-manifest.json").exists():
+        assert_true(False, "qa-gates: dry live-proof packet available", errors)
+        return
+
+    handoff_path = src / "stealads" / "stealads-handoff.json"
+    assert_true(handoff_path.exists(), "live-proof writes stealads handoff", errors)
+    if handoff_path.exists():
+        handoff = load_json(handoff_path)
+        assert_true(handoff.get("status") == "no_eligible_assets", "stealads handoff excludes dry-run placeholders", errors)
+    index_text = (src / "index.html").read_text(encoding="utf-8") if (src / "index.html").exists() else ""
+    assert_true('class="stealads"' in index_text, "index.html has StealAds handoff panel", errors)
+
+    reroll = load_json(src / "assets" / "generated" / "reroll-manifest.json")
+    finals = {row.get("final_status") for row in reroll.get("shots", [])}
+    assert_true("pass_after_reroll" not in finals, "dry reroll never reports pass_after_reroll", errors)
+
+    # Pretend the placeholders are real generated images.
+    packet = TMP / "qa-gates"
+    if packet.exists():
+        shutil.rmtree(packet)
+    shutil.copytree(src, packet)
+    gen_path = packet / "assets" / "generated" / "generation-manifest.json"
+    gen = load_json(gen_path)
+    for entry in gen.get("entries", []):
+        entry["dry_run"] = False
+        entry["provider"] = "live"
+        entry["image_path"] = str(packet / Path(entry["image_path"]).relative_to(src))
+    gen_path.write_text(json.dumps(gen, indent=2) + "\n", encoding="utf-8")
+
+    qa_proc = run(["scripts/qa-images.py", "--packet", str(packet)])
+    assert_true(qa_proc.returncode == 0, "simulated QA runs on real-image manifest", errors)
+    qa_path = packet / "assets" / "generated" / "qa-results.json"
+    qa = load_json(qa_path)
+    statuses = {r.get("status") for r in qa.get("results", [])}
+    assert_true(statuses == {"manual_review"}, "simulated QA never passes a real image", errors)
+
+    proc = run(["scripts/stealads-handoff.py", "--packet", str(packet)])
+    handoff = load_json(packet / "stealads" / "stealads-handoff.json") if proc.returncode == 0 else {}
+    assert_true(handoff.get("status") == "no_eligible_assets", "stealads handoff skips unverified shots", errors)
+
+    # Simulate a live-QA pass and check the handoff packages it.
+    qa["run"]["mode"] = "live-openai-vision"
+    for r in qa.get("results", []):
+        r["status"] = "pass"
+        r["reference_compared"] = True
+        r["scores"]["product_accuracy"] = 93
+    qa_path.write_text(json.dumps(qa, indent=2) + "\n", encoding="utf-8")
+    proc = run(["scripts/stealads-handoff.py", "--packet", str(packet), "--max-assets", "1"])
+    assert_true(proc.returncode == 0, "stealads handoff runs on live-QA packet", errors)
+    handoff = load_json(packet / "stealads" / "stealads-handoff.json") if proc.returncode == 0 else {}
+    assets = handoff.get("assets") or []
+    assert_true(handoff.get("status") == "ready" and len(assets) == 1, "stealads handoff packages live-QA passes (capped)", errors)
+    if assets:
+        a = assets[0]
+        assert_true(a.get("upload_ready") and (packet / a["upload_path"]).exists(), "stealads upload copy exists", errors)
+        assert_true(str(a.get("idempotency_key", "")).startswith("bsk-"), "stealads asset has idempotency key", errors)
+        assert_true(a.get("asset_type") in {"product", "lifestyle", "model"}, "stealads asset_type is valid", errors)
+    campaign = handoff.get("campaign_handoff") or {}
+    assert_true(campaign.get("offer") is None, "stealads campaign handoff never invents an offer", errors)
+
+    env = os.environ.copy()
+    env["OPENAI_API_KEY"] = "sk-eval-dummy-never-used"
+    env["BSK_FORCE_SCRAPER"] = "curl"
+    no_ref = subprocess.run(
+        [str(ROOT / "scripts/generate-images.py"), "--packet", str(packet), "--live", "--no-auto-reference-image", "--limit", "1"],
+        cwd=ROOT, text=True, capture_output=True, env=env,
+    )
+    assert_true(
+        no_ref.returncode == 2 and "no usable product reference image" in no_ref.stderr,
+        "live generation refuses to start without a product reference",
+        errors,
+    )
+
+    help_text = "".join(run(["scripts/generate-images.py", "--help"]).stdout.split())
+    assert_true("gpt-image-2.6-flare" in help_text and "gpt-image-2.6-sunburst" in help_text, "image model tiers are flare (default) and sunburst (opt-in)", errors)
+
+
 def eval_golden_bundle_completeness(errors: List[str]) -> None:
-    build = run(["scripts/build-golden-runs.sh"])
-    assert_true(build.returncode == 0, "golden bundles build successfully", errors)
+    # --check rebuilds in a temp dir and diffs; evals never write to examples/.
     check = run(["scripts/build-golden-runs.sh", "--check"])
-    assert_true(check.returncode == 0, "golden bundles pass completeness check", errors)
+    if check.returncode != 0:
+        print(check.stdout[-2000:])
+    assert_true(check.returncode == 0, "golden bundles are complete and up to date", errors)
 
     bundles = sorted([p for p in GOLDEN_ROOT.iterdir() if p.is_dir() and p.name != "__pycache__"])
     assert_true(len(bundles) >= 4, "at least four golden bundles exist", errors)
@@ -874,6 +957,7 @@ def main() -> int:
         eval_golden_bundle_completeness(errors)
         eval_live_proof_tooling(errors)
         eval_live_proof_no_spend_defaults(errors)
+        eval_qa_gates_and_stealads_handoff(errors)
     except Exception as exc:
         print(f"FAIL harness runtime error: {exc}")
         errors.append(f"runtime error: {exc}")

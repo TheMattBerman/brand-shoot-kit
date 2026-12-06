@@ -2,8 +2,8 @@
 
 ## Reroll Summary
 - Eligible shots: 12
-- Total attempts: 14
-- Convergence rate: 100.0%
+- Total attempts: 17
+- Convergence rate: 0.0%
 
 ## Preserve In Future Runs
 - Keep product framing tight enough for label legibility in commerce shots.

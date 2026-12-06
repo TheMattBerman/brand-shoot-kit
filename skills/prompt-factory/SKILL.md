@@ -1,14 +1,6 @@
 ---
 name: prompt-factory
 description: "Write GPT Image-ready ecommerce product photography prompts from a Brand Shoot Kit shot list and product preservation brief. Use for prompt packs, negative constraints, reroll instructions, and category-aware generation guidance."
-metadata:
-  openclaw:
-    emoji: "🏭"
-    user-invocable: true
-    primaryEnv: OPENAI_API_KEY
-    requires:
-      bins: ["python3"]
-      env: []
 ---
 
 # Prompt Factory
