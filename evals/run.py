@@ -701,6 +701,8 @@ def eval_live_proof_no_spend_defaults(errors: List[str]) -> None:
             str(out),
             "--max-shots",
             "2",
+            "--brand",
+            "Proof Brand Co",
         ]
     )
     assert_true(proc.returncode == 0, "live-proof default run succeeds in dry no-spend mode", errors)
@@ -722,6 +724,7 @@ def eval_live_proof_no_spend_defaults(errors: List[str]) -> None:
         html_text = magic_index.read_text(encoding="utf-8")
         assert_true("id=\"generated-gallery\"" in html_text, "live-proof index has generated gallery marker", errors)
         assert_true("generated-image-card" in html_text, "live-proof index has generated image cards", errors)
+        assert_true("Proof Brand Co" in html_text, "live-proof --brand reaches the review page header", errors)
 
 
 def eval_qa_gates_and_stealads_handoff(errors: List[str]) -> None:
@@ -804,6 +807,59 @@ def eval_qa_gates_and_stealads_handoff(errors: List[str]) -> None:
 
     help_text = "".join(run(["scripts/generate-images.py", "--help"]).stdout.split())
     assert_true("gpt-image-2.6-flare" in help_text and "gpt-image-2.6-sunburst" in help_text, "image model tiers are flare (default) and sunburst (opt-in)", errors)
+
+
+def eval_brand_identity_and_softgoods(errors: List[str]) -> None:
+    """Brand comes from store data, not a variant-bearing title; footwear/apparel get soft-goods rules."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from scout_structured import infer_brand_source
+
+    title = "Men's Tree Trainer - Navy Night (Cream Sole)"
+    brand, product, source = infer_brand_source({"url": "https://www.stridewell.example/products/x", "og_title": title})
+    assert_true(brand == "Stridewell" and source == "domain", "variant after a dash is never taken as the brand", errors)
+    assert_true(product == "Men's Tree Trainer", "product name drops the variant suffix", errors)
+    brand, _, source = infer_brand_source({"url": "https://x.example/p", "title": "Pocket Tee | Loomhouse"})
+    assert_true(brand == "Loomhouse" and source == "page-title", "'Product | Store' titles split on the pipe", errors)
+    brand, _, source = infer_brand_source({"url": "https://shop.example/p", "title": "Glow Serum - Blue", "og_site_name": "Example Skin"})
+    assert_true(brand == "Example Skin" and source == "og:site_name", "og:site_name beats the domain", errors)
+
+    shoe = run_packet_from_fixture("softgoods-footwear", FIXTURES / "scout-footwear-variant-title.json")
+    scout = load_json(shoe / "scout.json")
+    assert_true(scout.get("brand_name") == "Stridewell", "Shopify vendor is the brand for a variant title", errors)
+    assert_true(scout.get("brand_name_source") == "shopify-vendor", "brand source recorded as shopify-vendor", errors)
+    plan = load_json(shoe / "shoot-plan.json")
+    assert_true(plan.get("category") == "footwear", "sneaker with a 'Cream Sole' colorway is footwear, not skincare", errors)
+    prompts = load_json(shoe / "prompts.json")
+    texts = "\n".join(str(r.get("prompt", "")) + str(r.get("scale_guidance", "")) for r in prompts.get("shots") or [])
+    names = [str(r.get("shot_name", "")).lower() for r in prompts.get("shots") or []]
+    assert_true("label readability" not in texts.lower(), "footwear prompts drop label-readability guidance", errors)
+    assert_true(not any("scale-in-hand" in n or "hand-held" in n for n in names), "footwear plan has no hand-held packaging shot", errors)
+    assert_true(any("on-foot" in n for n in names), "footwear plan includes on-foot shots", errors)
+    assert_true("Navy Night" not in " ".join(str(r.get("prompt", "")).split("(", 1)[1].split(")", 1)[0] for r in prompts.get("shots") or []),
+                "footwear prompts name the real brand, not the colorway", errors)
+    constraints = [c for r in prompts.get("shots") or [] for c in (r.get("negative_constraints") or [])]
+    assert_true(any("matching pair" in c for c in constraints), "footwear prompts require a matching left/right pair", errors)
+    preservation = load_json(shoe / "preservation.json")
+    assert_true(any("colorway" in str(x) for x in preservation.get("must_preserve") or []), "footwear preservation keeps colorway", errors)
+
+    tee = run_packet_from_fixture("softgoods-apparel", FIXTURES / "scout-apparel-tee.json")
+    assert_true(load_json(tee / "shoot-plan.json").get("category") == "apparel", "pocket tee is apparel", errors)
+    assert_true(load_json(tee / "scout.json").get("brand_name") == "Loomhouse", "apparel brand from og:site_name", errors)
+    tee_names = [str(r.get("shot_name", "")).lower() for r in load_json(tee / "prompts.json").get("shots") or []]
+    assert_true(any("on-model" in n for n in tee_names), "apparel plan includes on-model fit shots", errors)
+
+    # --brand must reach scout.json (the review page header and StealAds handoff read it).
+    out = TMP / "brand-override"
+    if out.exists():
+        shutil.rmtree(out)
+    proc = run(["scripts/run-brand-shoot.py", "--scout-json", str(FIXTURES / "scout-footwear-variant-title.json"),
+                "--out", str(out), "--brand", "Override Co", "--product", "Trail Trainer"])
+    assert_true(proc.returncode == 0, "run-brand-shoot accepts --brand/--product", errors)
+    if proc.returncode == 0:
+        scout = load_json(out / "scout.json")
+        assert_true(scout.get("brand_name") == "Override Co" and scout.get("brand_name_source") == "override",
+                    "--brand is written into scout.json", errors)
+        assert_true(scout.get("product_name") == "Trail Trainer", "--product is written into scout.json", errors)
 
 
 def eval_golden_bundle_completeness(errors: List[str]) -> None:
@@ -904,7 +960,7 @@ def eval_scraper_adapters(errors: List[str]) -> None:
 
     # Live path: og:image comes from Firecrawl metadata and the Shopify product JSON
     # is fetched alongside the scrape. Stub both network calls.
-    original_post, original_fetch = firecrawl_scrape._post, firecrawl_scrape.fetch_shopify_product_images
+    original_post, original_fetch = firecrawl_scrape._post, firecrawl_scrape.fetch_shopify_product
     original_key = os.environ.get("FIRECRAWL_API_KEY")
     fetched: List[str] = []
     try:
@@ -912,17 +968,21 @@ def eval_scraper_adapters(errors: List[str]) -> None:
             "metadata": {"title": "Pouch", "ogImage": "//shop.example.com/cdn/shop/files/og.png"},
             "json": {"main_image_url": "https://shop.example.com/cdn/shop/files/tile.png"},
         }}, 200)
-        firecrawl_scrape.fetch_shopify_product_images = lambda url: fetched.append(url) or ["https://cdn.shopify.com/pouch.png"]
+        firecrawl_scrape.fetch_shopify_product = lambda url: fetched.append(url) or {
+            "images": ["https://cdn.shopify.com/pouch.png"],
+            "record": {"vendor": "Pouch Co", "title": "Daily Pouch"},
+        }
         os.environ["FIRECRAWL_API_KEY"] = "test-key"
         live = firecrawl_scrape.scrape("https://shop.example.com/products/pouch")
     finally:
-        firecrawl_scrape._post, firecrawl_scrape.fetch_shopify_product_images = original_post, original_fetch
+        firecrawl_scrape._post, firecrawl_scrape.fetch_shopify_product = original_post, original_fetch
         if original_key is None:
             os.environ.pop("FIRECRAWL_API_KEY", None)
         else:
             os.environ["FIRECRAWL_API_KEY"] = original_key
     assert_true(fetched == ["https://shop.example.com/products/pouch"], "firecrawl live scrape fetches Shopify product JSON", errors)
     assert_true(live.get("shopify_product_images") == ["https://cdn.shopify.com/pouch.png"], "firecrawl live scrape carries shopify_product_images", errors)
+    assert_true((live.get("shopify_product_record") or {}).get("vendor") == "Pouch Co", "firecrawl live scrape carries the Shopify vendor record", errors)
     assert_true(live.get("og_image") == "https://shop.example.com/cdn/shop/files/og.png", "firecrawl adapter carries normalized og:image", errors)
 
     # Firecrawl adapter: live path requires a key
@@ -1080,6 +1140,7 @@ def main() -> int:
         eval_structured_shopify_extraction(errors)
         eval_prompt_differentiation(errors)
         eval_category_taxonomy_baselines(errors)
+        eval_brand_identity_and_softgoods(errors)
         eval_prompt_scale_human_context_guidance(errors)
         eval_scraper_adapters(errors)
         eval_firecrawl_structured_preference(errors)

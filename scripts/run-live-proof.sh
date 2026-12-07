@@ -28,6 +28,10 @@ Image model:
   --quality Q            auto | low | medium | high | xhigh | max (default: high)
   --reference-image SRC  Product reference image path or URL (default: auto-selected from scout)
 
+Identity (when the page title or store data names the wrong brand/product):
+  --brand NAME           Brand name override (prompts, docs, review page, StealAds handoff)
+  --product NAME         Product name override
+
 Other:
   --qa-threshold N       QA pass threshold 0-100 (default: 80)
   --scraper MODE         Scout scraper: auto | curl | firecrawl (default: auto)
@@ -45,6 +49,8 @@ REROLL_MODE="dry"
 TIER="standard"
 QUALITY="high"
 REFERENCE_IMAGE=""
+BRAND=""
+PRODUCT=""
 DRY_RUN=false
 LIVE_CONFIRM=false
 SCRAPER="auto"
@@ -93,6 +99,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --reference-image)
       REFERENCE_IMAGE="${2:-}"
+      shift 2
+      ;;
+    --brand)
+      BRAND="${2:-}"
+      shift 2
+      ;;
+    --product)
+      PRODUCT="${2:-}"
       shift 2
       ;;
     --help|-h)
@@ -154,6 +168,10 @@ if ! [[ "$MAX_SHOTS" =~ ^[0-9]+$ ]] || [[ "$MAX_SHOTS" -lt 1 ]]; then
   echo "error: --max-shots must be a positive integer" >&2
   exit 1
 fi
+
+IDENTITY_ARGS=()
+[[ -n "$BRAND" ]] && IDENTITY_ARGS+=(--brand "$BRAND")
+[[ -n "$PRODUCT" ]] && IDENTITY_ARGS+=(--product "$PRODUCT")
 
 MODE="dry-run"
 if [[ "$LIVE_CONFIRM" == true ]]; then
@@ -251,10 +269,10 @@ if [[ "$MODE" == "dry-run" ]]; then
     echo "[live-proof] scout-url fetch failed; using offline scout fallback for dry-run."
     offline_scout_fixture "$URL" "$TMP_SCOUT"
   fi
-  run_cmd "$ROOT_DIR/scripts/run-brand-shoot.py" --scout-json "$TMP_SCOUT" --url "$URL" --out "$OUT"
+  run_cmd "$ROOT_DIR/scripts/run-brand-shoot.py" --scout-json "$TMP_SCOUT" --url "$URL" --out "$OUT" ${IDENTITY_ARGS[@]+"${IDENTITY_ARGS[@]}"}
 else
   set +e
-  run_cmd "$ROOT_DIR/scripts/run-brand-shoot.py" --url "$URL" --out "$OUT" --scraper "$SCRAPER"
+  run_cmd "$ROOT_DIR/scripts/run-brand-shoot.py" --url "$URL" --out "$OUT" --scraper "$SCRAPER" ${IDENTITY_ARGS[@]+"${IDENTITY_ARGS[@]}"}
   RC=$?
   set -e
   if [[ "$RC" -eq 2 ]]; then

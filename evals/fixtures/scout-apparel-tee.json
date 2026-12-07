@@ -1,0 +1,14 @@
+{
+  "url": "https://shop.loomhouse.example/products/heavyweight-pocket-tee-oatmeal",
+  "title": "Heavyweight Pocket Tee - Oatmeal",
+  "meta_description": "A boxy 240gsm organic cotton t-shirt with a chest pocket and ribbed collar. Garment dyed.",
+  "og_site_name": "Loomhouse",
+  "h1": [
+    "Heavyweight Pocket Tee"
+  ],
+  "image_urls": [
+    "https://cdn.example/loomhouse/pocket-tee-front.png"
+  ],
+  "degraded_mode": true,
+  "scraper": "curl"
+}

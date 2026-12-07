@@ -11,7 +11,7 @@
 
 ## Structured Scout Extraction
 - Product name: Summit Roast Whole Bean Coffee
-- Brand name: Example
+- Brand name: Alpine Goods
 - Product type/category: sealed coffee bag / coffee
 - Price (detected): unknown
 - Variants/options: none detected

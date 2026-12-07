@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 from packet_utils import dump_json, slug
+from scout_structured import softgoods_category
 
 ASSET_DIRS = ["pdp", "lifestyle", "model", "seasonal", "social", "email", "marketplace"]
 
@@ -82,6 +83,34 @@ CATEGORY_SHOT_TEMPLATES = {
         ("Social decor square", "Social", "1:1", "Instagram", "Medium"),
         ("Story ambiance vertical", "Social", "9:16", "Instagram Story", "Medium"),
     ],
+    "footwear": [
+        ("Clean side-profile hero", "PDP", "1:1", "PDP", "High"),
+        ("Outsole + material detail angle", "PDP", "4:5", "PDP", "High"),
+        ("Pair three-quarter angle", "PDP", "4:5", "PDP/Social", "High"),
+        ("On-foot walking in-use", "Model", "4:5", "PDP/Social", "High"),
+        ("Material texture close-up", "Lifestyle", "1:1", "PDP", "Medium"),
+        ("Everyday outfit context scene", "Lifestyle", "4:5", "PDP/Email", "Medium"),
+        ("Human on-foot body-crop street scene", "Model", "9:16", "Social", "Medium"),
+        ("Email on-foot hero", "Email", "16:9", "Email", "High"),
+        ("Seasonal gifting shoebox", "Seasonal", "4:5", "Email/Social", "Low"),
+        ("Marketplace white-ground pair", "Marketplace", "1:1", "Amazon", "High"),
+        ("Social pair square", "Social", "1:1", "Instagram", "Medium"),
+        ("Story on-foot vertical", "Social", "9:16", "Instagram Story", "Medium"),
+    ],
+    "apparel": [
+        ("Clean front flat-lay hero", "PDP", "1:1", "PDP", "High"),
+        ("Fabric + construction detail angle", "PDP", "4:5", "PDP", "High"),
+        ("On-model front fit", "Model", "4:5", "PDP/Social", "High"),
+        ("On-model back and side fit", "Model", "4:5", "PDP", "High"),
+        ("Everyday wear lifestyle scene", "Lifestyle", "4:5", "PDP/Email", "High"),
+        ("Outfit pairing flat-lay", "Lifestyle", "4:5", "Social", "Medium"),
+        ("Human body-crop movement in-use", "Model", "9:16", "Social", "Medium"),
+        ("Email on-model hero", "Email", "16:9", "Email", "High"),
+        ("Seasonal gifting fold", "Seasonal", "4:5", "Email/Social", "Low"),
+        ("Marketplace white-ground ghost mannequin", "Marketplace", "1:1", "Amazon", "High"),
+        ("Social fit square", "Social", "1:1", "Instagram", "Medium"),
+        ("Story fit vertical", "Social", "9:16", "Instagram Story", "Medium"),
+    ],
     "generic": [
         ("Clean front hero", "PDP", "1:1", "PDP", "High"),
         ("Label/detail angle", "PDP", "4:5", "PDP", "High"),
@@ -104,8 +133,29 @@ CATEGORY_SCENE_HINTS = {
     "supplement": "Use kitchen or desk routine context with shaker, water, or scoop cues. Keep claims presentation credible.",
     "cleaning": "Use sink, countertop, and cloth/brush props with bright realistic daylight. Keep kit components and packaging copy clearly readable.",
     "home-goods": "Use interior decor context with soft textile, wood, and ambient practical lighting. Avoid clutter.",
+    "footwear": "Use real ground surfaces (pavement, trail, wood floor) and natural daylight. Show the pair true to colorway with accurate sole, toe shape and lacing. On-foot shots crop at ankle or calf with anatomically correct feet.",
+    "apparel": "Use a clean studio, flat-lay surface, or believable everyday setting. Show true fabric color, drape and fit on a real body with accurate seams, collar, cuffs and hem. No editorial warping of the garment.",
     "generic": "Use ecommerce-safe set design with believable props and clear product dominance.",
 }
+
+# Soft goods have no pack or label to read; swap pack-centric guidance for silhouette/material language.
+SOFTGOODS_CATEGORIES = {"footwear", "apparel"}
+SOFTGOODS_PHRASES = [
+    ("immediate label readability", "a clear silhouette, colorway and material read"),
+    ("full pack clarity", "full silhouette clarity"),
+    ("product or key label zone fills 55-80%", "product or key material/construction zone fills 55-80%"),
+    ("clear label hierarchy", "clear silhouette and colorway"),
+    ("keep focus on pack fidelity and commerce clarity", "keep focus on product fidelity and commerce clarity"),
+]
+FOOTWEAR_PHRASES = [("(hands or body crop)", "(on-foot or body crop, feet and ankles anatomically correct)")]
+
+
+def softgoods_text(text: str, category: str) -> str:
+    if category not in SOFTGOODS_CATEGORIES:
+        return text
+    for old, new in SOFTGOODS_PHRASES + (FOOTWEAR_PHRASES if category == "footwear" else []):
+        text = text.replace(old, new)
+    return text
 
 
 def clean_text(value: str) -> str:
@@ -118,38 +168,15 @@ def infer_brand_and_product(scout: Dict[str, Any], fallback_url: str) -> Tuple[s
     if structured_brand and structured_product:
         return structured_brand, structured_product
 
-    title = clean_text(str(scout.get("og_title") or scout.get("title") or ""))
-    h1 = ""
-    h1_list = scout.get("h1") or []
-    if isinstance(h1_list, list) and h1_list:
-        h1 = clean_text(str(h1_list[0]))
+    # Unenriched scout: use the same precedence as scout enrichment (structured brand,
+    # og:site_name, a title segment naming the store, then the domain).
+    from scout_structured import infer_brand_product
 
-    brand = ""
-    product = ""
-
-    if title:
-        for sep in ["|", "-", "::"]:
-            if sep in title:
-                parts = [p.strip() for p in title.split(sep) if p.strip()]
-                if len(parts) >= 2:
-                    product = parts[0]
-                    brand = parts[-1]
-                    break
-        if not product:
-            product = title
-
-    if h1 and len(h1) >= 3:
-        if not product:
-            product = h1
-        elif len(h1) > len(product):
-            product = h1
-
-    if not brand:
-        url = fallback_url or str(scout.get("url", ""))
-        host = url.split("//")[-1].split("/")[0].split(":")[0]
-        brand = host.replace("www.", "").split(".")[0].replace("-", " ").title() if host else "Unknown Brand"
-
-    return brand or "Unknown Brand", product or "Unknown Product"
+    payload = dict(scout)
+    if fallback_url:
+        payload["url"] = fallback_url
+    brand, product = infer_brand_product(payload)
+    return structured_brand or brand, structured_product or product
 
 
 def top_images(scout: Dict[str, Any], limit: int = 5) -> List[str]:
@@ -179,6 +206,9 @@ def infer_product_type(scout: Dict[str, Any], product: str) -> str:
         ]
     ).lower()
 
+    soft = softgoods_category(corpus)
+    if soft:
+        return soft[1]
     if any(k in corpus for k in ["lip treatment", "serum", "cleanser", "moistur", "dropper", "skincare"]):
         return "skincare bottle"
     if any(k in corpus for k in ["coffee", "beans", "brew", "roast"]):
@@ -202,6 +232,10 @@ def infer_category(scout: Dict[str, Any], product_type: str, product: str) -> st
         ]
     ).lower()
 
+    # Footwear/apparel first: colorways like "Cream Sole" or "Coffee Brown" must not trip skincare/coffee.
+    soft = softgoods_category(corpus)
+    if soft:
+        return soft[0]
     # Check coffee before skincare: coffee descriptions often say "creamy", which must not trip "cream".
     if any(k in corpus for k in ["coffee", "espresso", "beans", "brew", "roast"]):
         return "coffee"
@@ -271,6 +305,20 @@ def infer_preservation_rules(product_type: str) -> Dict[str, List[str]]:
             "can_vary": ["props", "camera angle", "scene context"],
             "never_change": ["active ingredient statements", "size/volume callouts", "brand name"],
             "distortion_risks": ["trigger geometry deformation", "label text drift", "missing kit components"],
+        }
+    if "footwear" in p:
+        return {
+            "must_preserve": ["upper silhouette and toe shape", "colorway and sole color", "logo and branding placement", "lacing and eyelet layout", "outsole shape and tread"],
+            "can_vary": ["ground surface and setting", "camera angle", "wearer styling"],
+            "never_change": ["colorway", "material texture (knit, wool, leather, suede)", "logo placement", "left/right pair consistency"],
+            "distortion_risks": ["mismatched left/right shoes", "warped sole or toe box", "extra or missing laces and eyelets", "on-foot scale mismatch", "malformed feet or ankles"],
+        }
+    if "apparel" in p:
+        return {
+            "must_preserve": ["garment silhouette and fit", "fabric color and print/pattern", "construction details (seams, collar, cuffs, pockets, hem)", "logo or graphic placement"],
+            "can_vary": ["model pose", "setting", "camera angle", "outfit pairing"],
+            "never_change": ["fabric color", "print or graphic artwork", "logo placement", "neckline and sleeve length"],
+            "distortion_risks": ["pattern or graphic drift", "fabric color shift", "fit distortion on model", "extra or missing buttons/pockets", "malformed hands"],
         }
     if "candle" in p:
         return {
@@ -380,6 +428,16 @@ def stage_visual_gaps(scout: Dict[str, Any], preservation: Dict[str, Any]) -> Di
     elif category == "supplement":
         rows[2]["asset"] = "Scoop/powder proof"
         rows[2]["notes"] = "Need clear scoop scale and mix context"
+    elif category == "footwear":
+        rows[1]["asset"] = "On-foot fit and scale"
+        rows[1]["notes"] = "Need the pair worn, cropped at ankle or calf, true to colorway"
+        rows[2]["asset"] = "Outsole and material detail"
+        rows[2]["notes"] = "Need tread, sole and upper material close-ups"
+    elif category == "apparel":
+        rows[1]["asset"] = "On-model fit"
+        rows[1]["notes"] = "Need front and back fit on a real body"
+        rows[2]["asset"] = "Fabric and construction detail"
+        rows[2]["notes"] = "Need weave, stitching and trim close-ups"
     elif category == "home-goods":
         rows[2]["asset"] = "Material/ambience detail"
         rows[2]["notes"] = "Need wax/glass texture and room context"
@@ -530,9 +588,10 @@ def stage_prompts(
     scene_hint = CATEGORY_SCENE_HINTS.get(category, CATEGORY_SCENE_HINTS["generic"])
 
     prompt_rows = []
+    softgoods = category in SOFTGOODS_CATEGORIES
     for idx, s in enumerate(shots, 1):
-        scale_guidance = shot_scale_guidance(s)
-        human_guidance = shot_human_guidance(s)
+        scale_guidance = softgoods_text(shot_scale_guidance(s), category)
+        human_guidance = softgoods_text(shot_human_guidance(s), category)
         context_guidance = shot_context_guidance(s)
         row = {
             "shot_index": idx,
@@ -545,7 +604,7 @@ def stage_prompts(
             "scale_guidance": scale_guidance,
             "human_guidance": human_guidance,
             "context_guidance": context_guidance,
-            "prompt": compose_prompt(
+            "prompt": softgoods_text(compose_prompt(
                 s,
                 product,
                 brand,
@@ -555,14 +614,25 @@ def stage_prompts(
                 [str(x) for x in preservation.get("never_change", [])],
                 [str(x) for x in preservation.get("distortion_risks", [])],
                 evidence_tokens,
-            ),
-            "negative_constraints": [
-                "no altered logo or label text",
-                "no fake ingredient/claim badges",
-                "no malformed hands or impossible anatomy",
-                "no product count mismatch for intended SKU",
-                "no prop occlusion hiding the primary label",
-            ]
+            ), category),
+            "negative_constraints": (
+                [
+                    "no altered logo, tab or tag text",
+                    "no colorway or material change from the reference",
+                    "no malformed hands, feet or impossible anatomy",
+                    "no prop or pose occlusion hiding the product silhouette or logo",
+                ]
+                if softgoods
+                else [
+                    "no altered logo or label text",
+                    "no fake ingredient/claim badges",
+                    "no malformed hands or impossible anatomy",
+                    "no product count mismatch for intended SKU",
+                    "no prop occlusion hiding the primary label",
+                ]
+            )
+            + (["footwear-specific: left and right shoes must be a matching pair in the same colorway"] if category == "footwear" else [])
+            + (["apparel-specific: no added or missing pockets, buttons, seams or graphics"] if category == "apparel" else [])
             + (
                 [
                     "coffee-specific: no hero mug/cup-only composition",
@@ -572,7 +642,10 @@ def stage_prompts(
                 else []
             ),
             "reroll_if_failed": (
-                "If label legibility, pack geometry, or product count fails, reroll with flatter camera angle, "
+                "If silhouette, colorway, material or logo placement fails, reroll with a cleaner background, "
+                "a simpler pose, and tighter product framing."
+                if softgoods
+                else "If label legibility, pack geometry, or product count fails, reroll with flatter camera angle, "
                 "cleaner background, and tighter product framing."
             ),
         }

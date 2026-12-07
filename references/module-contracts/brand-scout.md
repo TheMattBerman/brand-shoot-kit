@@ -10,7 +10,7 @@ Output artifact:
 Required fields:
 - `url`, `title`, `meta_description`, `og_title`, `og_description`
 - `h1[]`, `image_urls[]`, `degraded_mode`, `note`
-- `product_name`, `brand_name`, `product_type`, `product_category`, `price`
+- `product_name`, `brand_name` (+ `brand_name_source`: json-ld | shopify-vendor | og:site_name | page-title | domain | firecrawl-schema | override), `product_type`, `product_category`, `price`
 - `variants[]`, `claims_benefits[]`, `ingredients_materials_specs[]`
 - `visible_packaging_text_candidates[]`, `image_evidence[]`
 - `field_confidence{}`, `extraction_warnings[]`

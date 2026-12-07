@@ -11,7 +11,7 @@
 
 ## Structured Scout Extraction
 - Product name: Daily Greens Superblend
-- Brand name: Example
+- Brand name: Peak Harvest
 - Product type/category: supplement tub / supplement
 - Price (detected): unknown
 - Variants/options: none detected
