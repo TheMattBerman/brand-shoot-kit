@@ -45,6 +45,13 @@ def main() -> int:
         product=args.product or inferred_product,
     )
     dump_json(out, prompts)
+    if (args.brand or args.product) and scout_path == packet / "scout.json":
+        # Keep the packet consistent: the review page and StealAds handoff read scout.json.
+        if args.brand:
+            scout["brand_name"], scout["brand_name_source"] = args.brand, "override"
+        if args.product:
+            scout["product_name"], scout["product_name_source"] = args.product, "override"
+        dump_json(scout_path, scout)
     print(str(out))
     return 0
 

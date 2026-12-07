@@ -1,0 +1,23 @@
+{
+  "url": "https://www.stridewell.example/products/mens-tree-trainer-navy-night",
+  "title": "Men's Tree Trainer - Navy Night (Cream Sole)",
+  "og_title": "Men's Tree Trainer - Navy Night (Cream Sole)",
+  "meta_description": "Our breathable everyday sneaker, made with eucalyptus tree fiber and a cushioned sugarcane midsole. Machine washable.",
+  "h1": [
+    "Men's Tree Trainer"
+  ],
+  "image_urls": [
+    "https://cdn.example/stridewell/tree-trainer-navy-side.png"
+  ],
+  "shopify_product_record": {
+    "vendor": "Stridewell",
+    "title": "Men's Tree Trainer",
+    "product_type": "Shoes",
+    "tags": [
+      "mens",
+      "sneakers"
+    ]
+  },
+  "degraded_mode": true,
+  "scraper": "curl"
+}

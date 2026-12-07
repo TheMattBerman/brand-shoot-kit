@@ -14,7 +14,7 @@ Produce `scout.json` with:
 - `h1[]`, `image_urls[]`
 - visible product/category/tone clues
 - structured extraction fields:
-  `product_name`, `brand_name`, `product_type`, `product_category`, `price`,
+  `product_name`, `brand_name` (+ `brand_name_source`: json-ld | shopify-vendor | og:site_name | page-title | domain | firecrawl-schema | override), `product_type`, `product_category`, `price`,
   `variants`, `claims_benefits`, `ingredients_materials_specs`,
   `visible_packaging_text_candidates`, `image_evidence`, `field_confidence`,
   `extraction_warnings`

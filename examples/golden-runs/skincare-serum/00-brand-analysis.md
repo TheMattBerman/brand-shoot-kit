@@ -10,14 +10,14 @@
 - Inferred product category: skincare
 
 ## Structured Scout Extraction
-- Product name: Hydrating Face Serum Example Skin
-- Brand name: Example
+- Product name: Hydrating Face Serum
+- Brand name: Example Skin
 - Product type/category: skincare bottle / skincare
 - Price (detected): unknown
 - Variants/options: none detected
 - Claims/benefits: Hydrating Face Serum Example Skin Clinical-grade hydration with a lightweight non-sticky finish
 - Ingredients/materials/specs: Hydrating Face Serum Example Skin Hydrating serum with niacinamide and hyaluronic acid for daily barrier support
-- Packaging text candidates: Hydrating Face Serum Example Skin, Example, Hydrating Face Serum
+- Packaging text candidates: Hydrating Face Serum, Example Skin, Hydrating Face Serum Example Skin
 - Extraction warnings: low_confidence:price, low_confidence:variants, degraded_mode_source:html_heuristics_only, structured_source:none_detected_using_heuristics
 
 ## Product Preservation Brief

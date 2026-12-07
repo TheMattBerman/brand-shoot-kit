@@ -11,7 +11,7 @@
 
 ## Structured Scout Extraction
 - Product name: Clean Home Essentials Kit
-- Brand name: Example
+- Brand name: BrightNest
 - Product type/category: cleaning kit / cleaning
 - Price (detected): unknown
 - Variants/options: none detected

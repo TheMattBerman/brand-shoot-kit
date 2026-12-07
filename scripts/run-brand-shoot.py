@@ -105,6 +105,20 @@ def derive_identity(args: argparse.Namespace, scout: Dict[str, Any], out_dir: Pa
     return payload
 
 
+def apply_identity_overrides(scout: Dict[str, Any], args: argparse.Namespace) -> bool:
+    """Write --brand / --product into scout so downstream stages agree. True if changed."""
+    changed = False
+    if args.brand and scout.get("brand_name") != args.brand:
+        scout["brand_name"] = args.brand
+        scout["brand_name_source"] = "override"
+        changed = True
+    if args.product and scout.get("product_name") != args.product:
+        scout["product_name"] = args.product
+        scout["product_name_source"] = "override"
+        changed = True
+    return changed
+
+
 def scout_from_args(args: argparse.Namespace) -> Dict[str, Any]:
     if args.scout_json:
         return enrich_scout(load_json(Path(args.scout_json).resolve()))
@@ -144,6 +158,10 @@ def run_stage(args: argparse.Namespace) -> int:
     identity = derive_identity(args, scout, out_dir)
     brand = identity["brand"]
     product = identity["product"]
+    if apply_identity_overrides(scout, args):
+        # Overrides must reach every reader of scout.json (review page header,
+        # StealAds handoff), not only the prompts built in this process.
+        save_stage_artifacts(out_dir, scout=scout)
     product_url = identity["product_url"]
 
     if stage in {"all", "preservation"}:

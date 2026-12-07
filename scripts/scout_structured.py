@@ -24,30 +24,100 @@ def host_brand(url: str) -> str:
     return host.split(".")[0].replace("-", " ").title()
 
 
-def infer_brand_product(base: Dict[str, Any]) -> Tuple[str, str]:
-    title = clean_text(str(base.get("og_title") or base.get("title") or ""))
+def _norm_token(value: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (value or "").lower())
+
+
+def _host_label(url: str) -> str:
+    host = urlparse(url).netloc.lower().replace("www.", "")
+    return host.split(".")[0] if host else ""
+
+
+def segment_matches_site(segment: str, url: str, site_name: str = "") -> bool:
+    """True when a title segment names the store itself (host label or og:site_name)."""
+    seg = _norm_token(segment)
+    if len(seg) < 3:
+        return False
+    for anchor in (_norm_token(_host_label(url)), _norm_token(site_name)):
+        if len(anchor) >= 3 and (seg in anchor or anchor in seg):
+            return True
+    return False
+
+
+def _structured_brand(base: Dict[str, Any]) -> Tuple[str, str]:
+    """Merchant-declared brand from JSON-LD Product.brand or the Shopify product vendor."""
+    for product in _json_ld_products(base):
+        raw = product.get("brand")
+        if isinstance(raw, list) and raw:
+            raw = raw[0]
+        name = clean_text(str(raw.get("name", "") if isinstance(raw, dict) else raw or ""))
+        if name:
+            return name, "json-ld"
+    record = base.get("shopify_product_record")
+    if isinstance(record, dict) and clean_text(str(record.get("vendor", ""))):
+        return clean_text(str(record["vendor"])), "shopify-vendor"
+    for product in _possible_product_json(base):
+        vendor = clean_text(str(product.get("vendor", "")))
+        if vendor:
+            return vendor, "shopify-vendor"
+    return "", ""
+
+
+def infer_brand_source(base: Dict[str, Any]) -> Tuple[str, str, str]:
+    """Return (brand, product, brand_source).
+
+    Brand precedence: JSON-LD Product.brand, Shopify vendor, og:site_name, a page-title
+    segment that names the store, then the domain. A title segment is only trusted as
+    the brand when it matches the domain or site name, because PDP titles often end in
+    a color or variant ("Men's Tree Runner - Navy Night (White Sole)").
+    """
+    url = str(base.get("url", ""))
+    site_name = clean_text(str(base.get("og_site_name") or base.get("site_name") or ""))
+    # Split on the raw title: clean_text turns "|" into a space, which would hide it.
+    title = " ".join(str(base.get("og_title") or base.get("title") or "").split())
     h1 = ""
     if isinstance(base.get("h1"), list) and base["h1"]:
         h1 = clean_text(str(base["h1"][0]))
 
-    brand = ""
+    title_brand = ""
     product = ""
     if title:
-        for sep in ["|", "-", "::"]:
+        for sep in ["|", " - ", " – ", " — ", "-", "::"]:
             if sep in title:
-                parts = [p.strip() for p in title.split(sep) if p.strip()]
+                parts = [clean_text(p) for p in title.split(sep) if clean_text(p)]
                 if len(parts) >= 2:
-                    product = parts[0]
-                    brand = parts[-1]
+                    if segment_matches_site(parts[-1], url, site_name):
+                        title_brand, product = parts[-1], sep.join(parts[:-1]).strip()
+                    elif segment_matches_site(parts[0], url, site_name):
+                        title_brand, product = parts[0], sep.join(parts[1:]).strip()
+                    elif sep == "|":
+                        # "Product | Store" is the dominant pipe convention; dashes often carry variants.
+                        title_brand, product = parts[-1], parts[0]
+                    else:
+                        product = parts[0]
                     break
         if not product:
-            product = title
+            product = clean_text(title)
 
     if h1 and (not product or len(h1) >= len(product)):
         product = h1
+    record = base.get("shopify_product_record")
+    if isinstance(record, dict) and clean_text(str(record.get("title", ""))):
+        product = clean_text(str(record["title"]))
+
+    brand, source = _structured_brand(base)
+    if not brand and site_name:
+        brand, source = site_name, "og:site_name"
+    if not brand and title_brand:
+        brand, source = title_brand, "page-title"
     if not brand:
-        brand = host_brand(str(base.get("url", "")))
-    return brand or "Unknown Brand", product or "Unknown Product"
+        brand, source = host_brand(url), "domain"
+    return brand or "Unknown Brand", product or "Unknown Product", source
+
+
+def infer_brand_product(base: Dict[str, Any]) -> Tuple[str, str]:
+    brand, product, _source = infer_brand_source(base)
+    return brand, product
 
 
 def text_corpus(base: Dict[str, Any]) -> str:
@@ -71,7 +141,51 @@ def detect_price(text: str) -> str:
     return clean_text(m.group(1)) if m else ""
 
 
-def detect_category_and_type(text: str) -> Tuple[str, str]:
+FOOTWEAR_RE = re.compile(
+    r"\b(footwear|shoes?|sneakers?|trainers|boots?|sandals?|loafers?|slippers?|clogs?|mules|slip-ons?|running shoes?)\b",
+    re.I,
+)
+APPAREL_RE = re.compile(
+    r"\b(apparel|clothing|t[- ]?shirts?|tees?|shirts?|blouses?|hoodies?|sweatshirts?|sweaters?|cardigans?|pullovers?|"
+    r"jackets?|parkas?|dress(?:es)?|skirts?|leggings|pants|trousers|joggers|shorts|jeans|denim|socks|underwear|"
+    r"bras?|briefs|boxers|beanies?|vests?|overshirts?|polos?)\b",
+    re.I,
+)
+
+
+def softgoods_category(text: str) -> Tuple[str, str] | None:
+    """Footwear/apparel from identity text (title, type, URL). None when neither matches.
+
+    Run on narrow identity text, not the whole page: store nav links ("Shoes", "Apparel")
+    appear on every page of many shops.
+    """
+    if FOOTWEAR_RE.search(text or ""):
+        return "footwear", "footwear pair"
+    if APPAREL_RE.search(text or ""):
+        return "apparel", "apparel garment"
+    return None
+
+
+def identity_text(base: Dict[str, Any]) -> str:
+    parts = [str(base.get(k) or "") for k in ("title", "og_title", "meta_description", "og_description")]
+    # Only the URL's last path segment: collection prefixes (/collections/shoes/products/...) mislead.
+    parts.append(urlparse(str(base.get("url") or "")).path.rstrip("/").rsplit("/", 1)[-1])
+    h1 = base.get("h1")
+    if isinstance(h1, list):
+        parts.extend(str(x) for x in h1[:2])
+    record = base.get("shopify_product_record")
+    if isinstance(record, dict):
+        parts.append(str(record.get("product_type") or ""))
+        parts.append(str(record.get("title") or ""))
+        parts.extend(str(t) for t in (record.get("tags") or []))
+    # URL slugs use dashes/underscores; spaces let \b match "mens-tree-runners" style words.
+    return re.sub(r"[-_/]", " ", " ".join(parts))
+
+
+def detect_category_and_type(text: str, identity: str = "") -> Tuple[str, str]:
+    soft = softgoods_category(identity)
+    if soft:
+        return soft
     t = text.lower()
     if any(k in t for k in ["serum", "cleanser", "moisturizer", "dropper", "skincare"]):
         return "skincare", "skincare bottle"
@@ -612,9 +726,9 @@ def _structured_overrides(base: Dict[str, Any]) -> Dict[str, Any]:
 
 def enrich_scout(base: Dict[str, Any]) -> Dict[str, Any]:
     scout = dict(base)
-    brand_name, product_name = infer_brand_product(scout)
+    brand_name, product_name, brand_source = infer_brand_source(scout)
     corpus = text_corpus(scout)
-    product_category, product_type = detect_category_and_type(corpus)
+    product_category, product_type = detect_category_and_type(corpus, identity_text(scout))
 
     structured = extract_structured_product_fields(scout, product_name, brand_name)
     price = structured["price"] or detect_price(corpus)
@@ -656,6 +770,7 @@ def enrich_scout(base: Dict[str, Any]) -> Dict[str, Any]:
         {
             "product_name": product_name,
             "brand_name": brand_name,
+            "brand_name_source": brand_source,
             "product_category": product_category,
             "product_type": product_type,
             "price": price or "unknown",
@@ -675,6 +790,8 @@ def enrich_scout(base: Dict[str, Any]) -> Dict[str, Any]:
         if not value:
             continue
         scout[field] = value
+        if field == "brand_name":
+            scout["brand_name_source"] = "firecrawl-schema"
 
     # Insert Firecrawl main_image_url as a high-confidence image_evidence entry.
     main_image = base.get("main_image_url")

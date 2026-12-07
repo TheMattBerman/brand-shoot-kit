@@ -14,8 +14,9 @@
   ],
   "degraded_mode": true,
   "note": "Fixture scout output for offline smoke tests.",
-  "product_name": "Hydrating Face Serum Example Skin",
-  "brand_name": "Example",
+  "product_name": "Hydrating Face Serum",
+  "brand_name": "Example Skin",
+  "brand_name_source": "page-title",
   "product_category": "skincare",
   "product_type": "skincare bottle",
   "price": "unknown",
@@ -27,9 +28,9 @@
     "Hydrating Face Serum Example Skin Hydrating serum with niacinamide and hyaluronic acid for daily barrier support"
   ],
   "visible_packaging_text_candidates": [
-    "Hydrating Face Serum Example Skin",
-    "Example",
-    "Hydrating Face Serum"
+    "Hydrating Face Serum",
+    "Example Skin",
+    "Hydrating Face Serum Example Skin"
   ],
   "image_evidence": [
     {

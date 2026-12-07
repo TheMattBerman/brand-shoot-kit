@@ -11,7 +11,7 @@ from html import unescape
 from pathlib import Path
 from typing import Any
 
-from .shopify_product import fetch_shopify_product_images
+from .shopify_product import fetch_shopify_product
 
 
 def _first(pattern: str, text: str) -> str:
@@ -52,6 +52,7 @@ def scrape(url: str, *, fixture_dir: Path | None = None) -> dict:
     meta_desc = _first(r'<meta[^>]+name=["\']description["\'][^>]+content=["\'](.*?)["\']', html)
     og_title = _first(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\'](.*?)["\']', html)
     og_desc = _first(r'<meta[^>]+property=["\']og:description["\'][^>]+content=["\'](.*?)["\']', html)
+    og_site_name = _first(r'<meta[^>]+property=["\']og:site_name["\'][^>]+content=["\'](.*?)["\']', html)
 
     h1s_raw = re.findall(r"<h1[^>]*>(.*?)</h1>", html, flags=re.I | re.S)
     h1s = [re.sub(r"<[^>]+>", " ", unescape(x)).strip() for x in h1s_raw]
@@ -120,18 +121,22 @@ def scrape(url: str, *, fixture_dir: Path | None = None) -> dict:
             metafields = parsed
             break
 
+    shopify = fetch_shopify_product(url)
+
     return {
         "url": url,
         "title": title,
         "meta_description": meta_desc,
         "og_title": og_title,
         "og_description": og_desc,
+        "og_site_name": og_site_name,
         "og_image": og_image or None,
         "h1": h1s,
         "image_urls": uniq[:40],
         "json_ld": json_ld[:8],
         "shopify_product_json": shopify_product,
-        "shopify_product_images": fetch_shopify_product_images(url),
+        "shopify_product_images": shopify["images"],
+        "shopify_product_record": shopify["record"],
         "metafields": metafields,
         "degraded_mode": True,
         "scraper": "curl",
